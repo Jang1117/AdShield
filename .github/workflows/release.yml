@@ -2,21 +2,34 @@ name: Android release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and publish
+        required: true
+        type: string
 permissions:
   contents: write
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
       - name: Restore release signing key
         env:
@@ -30,7 +43,7 @@ jobs:
           import os, re
           from pathlib import Path
           name = re.search(r'versionName = "([^"]+)"', Path('app/build.gradle.kts').read_text()).group(1)
-          assert os.environ['GITHUB_REF_NAME'] == 'v' + name
+          assert os.environ['RELEASE_TAG'] == 'v' + name
           PY
       - name: Build and verify
         env:
@@ -48,7 +61,7 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "AdShield $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+        run: gh release create "$RELEASE_TAG" dist/* --verify-tag --title "AdShield $RELEASE_TAG" --notes-file RELEASE_NOTES.md
       - name: Remove restored signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/adshield-release.jks"
