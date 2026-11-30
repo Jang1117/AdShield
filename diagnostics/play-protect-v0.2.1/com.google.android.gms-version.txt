@@ -1,0 +1,4 @@
+versionCode=264531038 minSdk=35 targetSdk=37
+versionName=26.45.31 (260800-1020418964)
+versionCode=250834038 minSdk=35 targetSdk=35
+versionName=25.08.34 (260800-739221510)

@@ -47,11 +47,22 @@ assert (click(resource="android:id/switch_widget", optional=True) or
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 wait_text("Update", 30)
 click("Update")
-deadline = time.monotonic() + 60
+deadline = time.monotonic() + 90
 while time.monotonic() < deadline:
     package = adb("shell", "dumpsys", "package", "com.jang.adshield").decode()
     if "versionName=" + target_version in package:
         break
+    tree = device.ui()
+    texts = {node.get("text", "") for node in tree.iter("node")}
+    if "Harmful app blocked" in texts:
+        (device.REPORTS / "play-protect-blocked.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        result = dict(github_release_check=True, automatic_download=True, update_notification=True,
+                      android_install_permission=True, system_install=False, settings_preserved=None,
+                      blocker="Google Play Protect: Harmful app blocked", target_version=target_version)
+        (device.REPORTS / "results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+        raise AssertionError("Google Play Protect blocked installation; protection was left enabled.")
+    if "Scan app" in texts:
+        click("Scan app")
     time.sleep(1)
 else:
     raise AssertionError("System installer did not install version " + target_version)

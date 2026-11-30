@@ -2,7 +2,11 @@
 
 Android 8.0 이상용 로컬 VPN 기반 광고·추적 DNS 차단 앱입니다. Kotlin으로 구현하며 기기 전체의 기본 DNS 요청을 처리합니다.
 
-[최신 APK와 변경 사항](https://github.com/Jang1117/AdShield/releases/latest)
+[검토용 APK와 변경 사항](https://github.com/Jang1117/AdShield/releases/tag/v0.2.1)
+
+**현재 설치 검증 제한:** Android 16 에뮬레이터의 Google Play Protect가 공식 0.2.1 APK를 “Harmful app blocked”로 분류했습니다. AdShield의 VPN을 끈 일반 연결에서도 같은 결과였습니다. 자동 다운로드·알림·APK 해시/버전/서명 검증·Android 설치 승인 화면 진입까지 확인했으며, 실제 설치 완료와 설정 보존은 확인하지 못했습니다. 원인을 특정하지 못했으므로 검토용 사전 릴리스로 표시하고 자동 업데이트 대상에서 제외했습니다. [Google 공식 분류 재검토 안내](https://developers.google.com/android/play-protect/warning-dev-guidance)를 통해 검토가 필요합니다.
+
+[정확한 배포 APK 해시·서명과 검증 결과](diagnostics/play-protect-v0.2.1/report.json), 차단 화면 및 제출하지 않은 재검토 요청 초안을 `diagnostics/play-protect-v0.2.1/`에 보관했습니다. Google 또는 VirusTotal에 재검토 자료를 제출하지 않았습니다.
 
 ## 사용
 
@@ -40,7 +44,8 @@ JDK 17, Android SDK 36과 `ANDROID_HOME` 또는 `local.properties`의 `sdk.dir` 
 1. `app/build.gradle.kts`의 `versionCode`를 증가시키고 `versionName`과 `RELEASE_NOTES.md`를 갱신합니다.
 2. 변경을 커밋하고 `main`에 푸시합니다. 자동 빌드·테스트·Lint가 실행됩니다.
 3. 버전과 같은 `v버전` 태그를 만들어 푸시합니다. 예: `v0.2.0`.
-4. Release 워크플로가 테스트·Lint·서명 빌드 후 APK, `update.json`, `SHA256SUMS`를 GitHub Release에 올립니다.
+4. Release 워크플로가 테스트·Lint·서명 빌드 후 APK, `update.json`, `SHA256SUMS`를 GitHub 사전 릴리스에 올립니다. 현재 Play Protect 설치 차단 검토 때문에 사전 릴리스가 기본값입니다.
+5. 설치 검토가 해결된 배포본은 GitHub에서 정식 릴리스로 전환할 수 있습니다. 앱은 정식 릴리스만 자동 업데이트 대상으로 사용합니다.
 
 로컬 배포용 확인:
 

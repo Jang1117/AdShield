@@ -1,0 +1,26 @@
+{
+  "package": "com.jang.adshield",
+  "versionName": "0.2.1",
+  "versionCode": 3,
+  "sha256": "43e1f67a12ca428d1574b047bc4db717aa09732e655a1496b6efd67ed4a3ce05",
+  "size": 2567859,
+  "signerSha256": "bdc9b94e80ad046be620009bc6902a36bed60d96052302b797a22b45015fbc95",
+  "sourceCommit": "704dbaf76850952c2e1c81df7d67bafa4bfe0301",
+  "release": "https://github.com/Jang1117/AdShield/releases/tag/v0.2.1",
+  "verdict": "Google Play Protect: Harmful app blocked / This app may be harmful",
+  "vpnDisabledRetry": "same blocked verdict",
+  "playProtectEnabled": true,
+  "installationCompleted": false,
+  "settingsPreservationVerified": false,
+  "nestedApks": [],
+  "privateKeyFiles": [],
+  "tests": {
+    "unit": 14,
+    "androidIntegration": 3,
+    "uiSmoke": "passed",
+    "releaseCI": "passed"
+  },
+  "appealUrl": "https://support.google.com/googleplay/android-developer/contact/protectappeals",
+  "deviceSdk": "36",
+  "deviceFingerprint": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys"
+}

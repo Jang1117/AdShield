@@ -1,0 +1,12 @@
+DRAFT ONLY - NOT SUBMITTED
+
+App: AdShield
+Package: com.jang.adshield
+Version: 0.2.1 (3)
+APK SHA-256: 43e1f67a12ca428d1574b047bc4db717aa09732e655a1496b6efd67ed4a3ce05
+Source: https://github.com/Jang1117/AdShield/tree/v0.2.1
+Release APK: https://github.com/Jang1117/AdShield/releases/download/v0.2.1/AdShield-v0.2.1.apk
+
+This is an Android local VPN DNS ad/tracker filter. Allowed DNS uses Cloudflare HTTPS. The updater downloads only this fixed repository and verifies the APK hash, package, higher version and identical signing certificate before opening Android installation UI. No accessibility, SMS, device-admin or notification-listener permission is requested. No additional APK or private key is bundled. Play Protect blocked this artifact on an Android 16 emulator, including a retry with our VPN stopped. We request review of the classification; functional tests and certificate verification are not claimed as a malware clearance.
+
+VirusTotal URL: not submitted. Google appeal: not submitted.
