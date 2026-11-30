@@ -111,7 +111,7 @@ class MainActivity : Activity() {
         column.addView(label("자동 관리", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
         maintenanceStatus = label("", 13, muted)
         column.addView(maintenanceStatus)
-        column.addView(action("필터 지금 갱신", "StevenBlack 광고·추적 필터 · 매일 자동 갱신") {
+        column.addView(action("필터 지금 갱신", "StevenBlack + 한국 사이트용 YousList · 매일 갱신") {
             Maintenance.refreshFilter(this); toast("필터 갱신을 요청했습니다.")
         })
         column.addView(settingSwitch("필터 자동 갱신", "auto_filter"))
@@ -146,8 +146,9 @@ class MainActivity : Activity() {
         rulesCount.text = getString(R.string.rules_count, ShieldState.rules.size, ShieldState.failed.get())
         val maintenance = getSharedPreferences("maintenance", MODE_PRIVATE)
         maintenanceStatus.text = if (FilterRepository.busy) "필터를 갱신하고 있습니다…" else {
-            "필터 ${maintenance.getInt("filter_count", 0)}개 · 최근 갱신 ${date(maintenance.getLong("filter_success", 0))}" +
-                (maintenance.getString("filter_error", null)?.let { "\n갱신 실패: $it · 이전 필터 유지" } ?: "")
+            "원격 필터 ${maintenance.getInt("filter_count", 0)}개 · 최근 갱신 ${date(maintenance.getLong("filter_success", 0))}\n" +
+                "StevenBlack ${maintenance.getInt("filter_count_stevenblack", 0)}개 · YousList ${maintenance.getInt("filter_count_youslist", 0)}개" +
+                (maintenance.getString("filter_error", null)?.let { "\n갱신 실패: $it · 실패한 출처는 이전 목록 유지" } ?: "")
         }
         val available = AppUpdates.available(this)
         updateStatus.text = when {
@@ -293,7 +294,7 @@ class MainActivity : Activity() {
 
     private fun showInfo() {
         AlertDialog.Builder(this).setTitle("AdShield ${BuildConfig.VERSION_NAME}")
-            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 Cloudflare DNS over HTTPS로 암호화합니다. 실패해도 평문 DNS로 전환하지 않습니다.\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다.\n• 필터는 StevenBlack/hosts를 매일 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 통계는 새 연결에서 초기화됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts (MIT 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
+            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 Cloudflare DNS over HTTPS로 암호화합니다. 실패해도 평문 DNS로 전환하지 않습니다.\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다.\n• 필터는 StevenBlack/hosts + YousList를 매일 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 통계는 새 연결에서 초기화됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
             .setNeutralButton("오픈소스", { _, _ ->
                 val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
                 AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setMessage(text).setPositiveButton("확인", null).show()

@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DomainRulesTest {
+    @Test fun koreanAdHostsDoNotBlockSharedContentHosts() {
+        val rules = DomainRules(setOf("impression-neo.naver.com", "veta.naver.com", "ader.naver.com", "t.naverads.com",
+            "searchad-phinf.pstatic.net", "naverpa-phinf.pstatic.net", "nva.aagag.com"), emptySet())
+        listOf("external-api.impression-neo.naver.com", "nam.veta.naver.com", "gfp.veta.naver.com", "nva.aagag.com").forEach {
+            assertTrue(it, rules.blocks(it))
+        }
+        listOf("aagag.com", "a.aagag.com", "i.aagag.com", "ssl.pstatic.net", "search.pstatic.net", "www.naver.com").forEach {
+            assertFalse(it, rules.blocks(it))
+        }
+        assertFalse(DomainRules(setOf("veta.naver.com"), setOf("nam.veta.naver.com")).blocks("nam.veta.naver.com"))
+    }
     @Test fun matchesLabelsAndLetsExceptionsWin() {
         val rules = DomainRules(setOf("ads.example.com"), setOf("safe.ads.example.com"))
         assertTrue(rules.blocks("ADS.Example.com."))

@@ -17,7 +17,8 @@ object Maintenance {
         if (prefs.getBoolean("auto_filter", true)) {
             work.enqueueUniquePeriodicWork("filter-daily", ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<FilterWorker>(24, TimeUnit.HOURS).setConstraints(online).build())
-            if (System.currentTimeMillis() - prefs.getLong("filter_success", 0) > TimeUnit.HOURS.toMillis(24))
+            if (prefs.getLong("filter_success_youslist", 0) == 0L ||
+                System.currentTimeMillis() - prefs.getLong("filter_success", 0) > TimeUnit.HOURS.toMillis(24))
                 refreshFilter(context)
         } else {
             work.cancelUniqueWork("filter-daily"); work.cancelUniqueWork("filter-manual")

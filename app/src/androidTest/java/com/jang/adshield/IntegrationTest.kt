@@ -52,8 +52,54 @@ class IntegrationTest {
         val domains = FilterRepository.cachedDomains(context)
         assertTrue(domains.size >= 1000)
         assertTrue(context.getSharedPreferences("maintenance", Context.MODE_PRIVATE).getLong("filter_success", 0) > 0)
+        assertTrue(context.getSharedPreferences("maintenance", Context.MODE_PRIVATE).getInt("filter_count_youslist", 0) >= 100)
         assertTrue(FilterRepository.parseHosts("<html>invalid</html>").isEmpty())
         assertEquals(domains, FilterRepository.cachedDomains(context))
+    }
+
+    @Test fun aagagAdHostsBlockedWhileContentAndExceptionsWork() {
+        assertNull(VpnService.prepare(context))
+        context.startForegroundService(Intent(context, DnsVpnService::class.java))
+        Thread.sleep(1500)
+        val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)
+        val oldAllowed = prefs.getString("allowed", "")!!
+        try {
+            listOf("external-api.impression-neo.naver.com", "nam.veta.naver.com", "nva.aagag.com").forEach {
+                assertEquals(it, 3, dns(it))
+                assertEquals(it + " AAAA", 3, dns(it, 28))
+                assertEquals(it + " HTTPS", 3, dns(it, 65))
+            }
+            assertEquals(0, dns("aagag.com"))
+            assertEquals(0, dns("i.aagag.com"))
+            prefs.edit().putString("allowed", oldAllowed + "\nnva.aagag.com").commit()
+            ShieldState.reload(context)
+            assertEquals(0, dns("nva.aagag.com"))
+        } finally {
+            prefs.edit().putString("allowed", oldAllowed).commit()
+            ShieldState.reload(context)
+            context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.STOP))
+        }
+    }
+
+    @Test fun partialRefreshKeepsLastGoodKoreanFilter() {
+        FilterRepository.refresh(context)
+        val previous = FilterRepository.cachedDomains(context)
+        val original = File(context.filesDir, "downloaded-hosts.txt").readBytes()
+        val korean = File(context.filesDir, "downloaded-hosts-youslist.txt").readBytes()
+        val addedHost = "new-filter-entry.invalid"
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                FilterRepository.refresh(context) { url ->
+                    if (url == FilterRepository.SOURCE) original + "\n0.0.0.0 $addedHost\n".toByteArray()
+                    else throw java.io.IOException("Simulated Korean source outage")
+                }
+            }
+            assertArrayEquals(korean, File(context.filesDir, "downloaded-hosts-youslist.txt").readBytes())
+            assertEquals(previous + addedHost, FilterRepository.cachedDomains(context))
+            assertTrue(ShieldState.rules.blocks(addedHost))
+        } finally {
+            FilterRepository.refresh(context) { url -> if (url == FilterRepository.SOURCE) original else korean }
+        }
     }
 
     @Test fun updaterVerifiesHashPackageVersionAndSigningIdentity() {
@@ -77,12 +123,12 @@ class IntegrationTest {
         } finally { valid.delete(); signedDifferently.delete() }
     }
 
-    private fun dns(domain: String): Int {
+    private fun dns(domain: String, type: Int = 1): Int {
         val out = java.io.ByteArrayOutputStream()
         java.io.DataOutputStream(out).apply {
             writeShort(0x5142); writeShort(0x100); writeShort(1); repeat(3) { writeShort(0) }
             domain.split('.').forEach { writeByte(it.length); writeBytes(it) }
-            writeByte(0); writeShort(1); writeShort(1)
+            writeByte(0); writeShort(type); writeShort(1)
         }
         return DatagramSocket().use { socket ->
             socket.soTimeout = 14000

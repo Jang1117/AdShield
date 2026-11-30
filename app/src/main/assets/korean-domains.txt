@@ -1,0 +1,10 @@
+# Reviewed advertisement-only hosts observed on https://aagag.com/ (2026-12-01).
+# Shared hosts ssl.pstatic.net, search.pstatic.net, a.aagag.com and i.aagag.com stay allowed.
+# These supplemental rules are independent of remote filter availability.
+impression-neo.naver.com
+veta.naver.com
+ader.naver.com
+t.naverads.com
+searchad-phinf.pstatic.net
+naverpa-phinf.pstatic.net
+nva.aagag.com

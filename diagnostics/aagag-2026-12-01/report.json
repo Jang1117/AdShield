@@ -1,0 +1,49 @@
+{
+  "url": "https://aagag.com/",
+  "date": "2026-12-01 Asia/Seoul",
+  "method": "Isolated Chromium mobile emulation at 412x915. Browser request interception by hostname compares current downloaded DNS rules with proposed rules. This is not an Android-device VPN test.",
+  "beforeRules": "23 bundled domains + live StevenBlack hosts",
+  "afterRules": "before + live YousList hosts + 7 independently observed advertisement-only hostname rules",
+  "supplementalDomains": [
+    "ader.naver.com",
+    "impression-neo.naver.com",
+    "naverpa-phinf.pstatic.net",
+    "nva.aagag.com",
+    "searchad-phinf.pstatic.net",
+    "t.naverads.com",
+    "veta.naver.com"
+  ],
+  "comparison": {
+    "before": {
+      "pageTitle": "AAGAG!!",
+      "topAdLinkCount": 1,
+      "articleLinks": 28,
+      "requests": 79,
+      "blockedRequests": 3,
+      "successfulKoreanAdResponses": 10,
+      "contentImageResponses": 26,
+      "sharedCdnResponses": 9
+    },
+    "after": {
+      "pageTitle": "AAGAG!!",
+      "topAdLinkCount": 0,
+      "articleLinks": 28,
+      "requests": 68,
+      "blockedRequests": 7,
+      "successfulKoreanAdResponses": 0,
+      "contentImageResponses": 26,
+      "sharedCdnResponses": 4
+    }
+  },
+  "limits": [
+    "Only the homepage was validated. Article navigation encountered a Cloudflare challenge, so article-page ad removal is not claimed.",
+    "The empty advertisement container remains; DNS filtering cannot remove page layout elements in external Chrome.",
+    "The additional Android integration tests were compiled, not executed. Emulator APK installation and Chrome debugging were rejected by automatic tool approval with reason blocked by policy."
+  ],
+  "validation": {
+    "unitTests": 15,
+    "lintErrors": 0,
+    "androidTestApkBuild": "passed",
+    "newAndroidDeviceTestsExecuted": false
+  }
+}

@@ -17,7 +17,9 @@ object ShieldState {
 
     @Synchronized fun reload(context: Context) {
         val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)
-        val bundled = context.assets.open("domains.txt").bufferedReader().use { DomainRules.parse(it.readText()) }
+        val bundled = listOf("domains.txt", "korean-domains.txt").flatMap { name ->
+            context.assets.open(name).bufferedReader().use { DomainRules.parse(it.readText()) }
+        }
         val downloaded = FilterRepository.cachedDomains(context)
         rules = DomainRules(bundled + downloaded + DomainRules.parse(prefs.getString("blocked", "")!!),
             DomainRules.parse(prefs.getString("allowed", "")!!))

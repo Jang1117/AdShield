@@ -82,7 +82,7 @@ def main():
     assert SERIAL.startswith("emulator-") and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1", "Disposable emulator required"
     private_dns = adb("shell", "settings", "get", "global", "private_dns_mode").decode().strip()
     try:
-        adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"), timeout=90)
+        adb("install", "-r", os.environ.get("ADSHIELD_TEST_APK", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk")), timeout=90)
         adb("shell", "pm", "clear", "com.jang.adshield")
         adb("shell", "settings", "put", "global", "private_dns_mode", "off")
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
