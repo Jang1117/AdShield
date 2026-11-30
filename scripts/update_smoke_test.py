@@ -9,6 +9,8 @@ click = device.click
 assert device.SERIAL.startswith("emulator-") and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1"
 device.REPORTS = device.ROOT / "app/build/update-smoke"
 device.REPORTS.mkdir(parents=True, exist_ok=True)
+release = json.loads((device.ROOT / "dist/update.json").read_text())
+target_version = release["versionName"]
 
 
 def wait_text(text, seconds=90):
@@ -32,11 +34,11 @@ device.check_screen("DNS 필터 실행 중")
 device.edit("허용 목록", "persist.example.com")
 click("앱 업데이트")
 click("새 버전 확인")
-wait_text("새 버전 0.2.0")
+wait_text("새 버전 " + target_version)
 print("GitHub release detected by signed older app.", flush=True)
 wait_text("설치 준비 완료")
 notification = adb("shell", "dumpsys", "notification", "--noredact").decode("utf-8", errors="replace")
-assert "AdShield 0.2.0" in notification
+assert "AdShield " + target_version in notification
 print("APK automatically downloaded and verified; update notification present.", flush=True)
 click("업데이트 설치")
 wait_text("Allow from this source", 30)
@@ -47,17 +49,17 @@ click("Update")
 deadline = time.monotonic() + 60
 while time.monotonic() < deadline:
     package = adb("shell", "dumpsys", "package", "com.jang.adshield").decode()
-    if "versionName=0.2.0" in package:
+    if "versionName=" + target_version in package:
         break
     time.sleep(1)
 else:
-    raise AssertionError("System installer did not install version 0.2.0")
+    raise AssertionError("System installer did not install version " + target_version)
 adb("shell", "am", "start", "-n", "com.jang.adshield/.MainActivity")
 click("허용 목록")
 device.check_screen("persist.example.com")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 (device.REPORTS / "updated.png").write_bytes(adb("exec-out", "screencap", "-p"))
 result = dict(github_release_check=True, automatic_download=True, update_notification=True,
-              android_install_permission=True, system_install=True, installed_version="0.2.0", settings_preserved=True)
+              android_install_permission=True, system_install=True, installed_version=target_version, settings_preserved=True)
 (device.REPORTS / "results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
 print(json.dumps(result, indent=2))

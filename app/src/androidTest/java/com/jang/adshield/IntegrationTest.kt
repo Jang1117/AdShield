@@ -25,6 +25,15 @@ class IntegrationTest {
         Thread.sleep(1000) // ConnectivityService publishes the new VPN network asynchronously.
         assertFalse(ShieldState.paused())
         assertTrue(ShieldState.rules.blocks("doubleclick.net"))
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val activeCaps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)!!
+        assertTrue(activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
+        if (activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
+            val wifiCaps = connectivity.allNetworks.mapNotNull { connectivity.getNetworkCapabilities(it) }
+                .first { it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) }
+            assertEquals(wifiCaps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+                activeCaps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        }
         try {
             assertEquals(3, dns("doubleclick.net"))
             assertEquals(0, dns("example.com"))
@@ -51,8 +60,12 @@ class IntegrationTest {
         fun fixture(name: String): File = File(context.cacheDir, name).apply {
             instrumentation.context.assets.open(name).use { input -> outputStream().use { input.copyTo(it) } }
         }
-        fun release(file: File): AppRelease = AppRelease(2, "0.2.0", "v0.2.0",
-            MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }, file.length(), BuildConfig.UPDATE_REPO)
+        fun release(file: File): AppRelease {
+            val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)!!
+            @Suppress("DEPRECATION") val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            return AppRelease(code, info.versionName!!, "v${info.versionName}",
+                MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }, file.length(), BuildConfig.UPDATE_REPO)
+        }
         val valid = fixture("valid-update.apk")
         val signedDifferently = fixture("wrong-signer.apk")
         try {
@@ -60,7 +73,7 @@ class IntegrationTest {
             assertThrows(IllegalStateException::class.java) { AppUpdates.validate(context, valid, release(valid).copy(sha256 = "0".repeat(64))) }
             val error = assertThrows(IllegalStateException::class.java) { AppUpdates.validate(context, signedDifferently, release(signedDifferently)) }
             assertTrue(error.message!!.contains("서명"))
-            assertThrows(IllegalStateException::class.java) { AppUpdates.validate(context, valid, release(valid).copy(code = 3)) }
+            assertThrows(IllegalStateException::class.java) { AppUpdates.validate(context, valid, release(valid).copy(code = release(valid).code + 1)) }
         } finally { valid.delete(); signedDifferently.delete() }
     }
 

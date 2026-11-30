@@ -53,6 +53,7 @@ class DnsVpnService : VpnService() {
                 .allowFamily(OsConstants.AF_INET6)
                 .setBlocking(false)
                 .setConfigureIntent(openApp())
+                .apply { if (android.os.Build.VERSION.SDK_INT >= 29) setMetered(false) }
                 .establish() ?: error("VPN 연결 권한이 없습니다.")
             val current = Session(tunnel, EncryptedDns { protect(it) })
             session = current
