@@ -42,7 +42,8 @@ assert "AdShield " + target_version in notification
 print("APK automatically downloaded and verified; update notification present.", flush=True)
 click("업데이트 설치")
 wait_text("Allow from this source", 30)
-assert click(resource="android:id/switch_widget", optional=True), "Unknown-source permission switch missing"
+assert (click(resource="android:id/switch_widget", optional=True) or
+        click("Allow from this source", optional=True)), "Unknown-source permission switch missing"
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 wait_text("Update", 30)
 click("Update")
