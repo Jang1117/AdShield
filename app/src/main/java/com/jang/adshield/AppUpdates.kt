@@ -11,11 +11,39 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.work.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.TimeUnit
 
 object AppUpdates {
+    data class ReleaseSelection(val release: JSONObject?, val skippedPrerelease: Boolean)
+
+    fun selectRelease(releases: JSONArray, includePre: Boolean): ReleaseSelection {
+        var skippedPre = false
+        var selected: JSONObject? = null
+        for (i in 0 until releases.length()) {
+            val r = releases.getJSONObject(i)
+            if (r.optBoolean("draft", false)) continue
+            val tag = r.optString("tag_name", "")
+            if (!Regex("v[0-9]+\\.[0-9]+\\.[0-9]+").matches(tag)) continue
+            val assets = r.optJSONArray("assets") ?: continue
+            val names = (0 until assets.length()).map { assets.getJSONObject(it).optString("name", "") }.toSet()
+            if ("update.json" !in names || "AdShield-$tag.apk" !in names) continue
+            val isPre = r.optBoolean("prerelease", false)
+            if (isPre && !includePre) {
+                skippedPre = true
+                continue
+            }
+            selected = r
+            break
+        }
+        return ReleaseSelection(selected, skippedPre)
+    }
+
     @Volatile var busy = false
     private val lock = Any()
     private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -31,26 +59,31 @@ object AppUpdates {
         busy = true
         try {
             val repo = BuildConfig.UPDATE_REPO
-            val response = RemoteFiles.client.newCall(okhttp3.Request.Builder()
-                .url("https://api.github.com/repos/$repo/releases/latest")
+            val includePre = context.getSharedPreferences("maintenance", Context.MODE_PRIVATE)
+                .getBoolean("include_prerelease", false)
+            val releases = RemoteFiles.client.newCall(okhttp3.Request.Builder()
+                .url("https://api.github.com/repos/$repo/releases?per_page=5")
                 .header("Accept", "application/vnd.github+json").header("User-Agent", "AdShield/${BuildConfig.VERSION_NAME}").build())
                 .execute().use { result ->
-                    if (result.code == 404) return@synchronized noRelease(context)
                     check(result.isSuccessful) { "릴리스 확인 실패 (HTTP ${result.code})" }
-                    JSONObject(result.body!!.byteStream().readBounded(1024 * 1024).toString(Charsets.UTF_8))
+                    val body = result.body ?: error("릴리스 응답이 비어 있습니다.")
+                    JSONArray(body.byteStream().readBounded(1024 * 1024).toString(Charsets.UTF_8))
                 }
-            check(!response.getBoolean("draft") && !response.getBoolean("prerelease"))
+            val selection = selectRelease(releases, includePre)
+            val response = selection.release ?: run {
+                noRelease(context, if (selection.skippedPrerelease) "사전 릴리스만 있어 제외했습니다" else "최신 버전입니다")
+                return@synchronized
+            }
             val tag = response.getString("tag_name")
-            require(Regex("v[0-9]+\\.[0-9]+\\.[0-9]+").matches(tag))
-            val assets = response.getJSONArray("assets")
-            val names = (0 until assets.length()).map { assets.getJSONObject(it).getString("name") }.toSet()
-            check("update.json" in names && "AdShield-$tag.apk" in names) { "업데이트 파일이 없는 릴리스입니다." }
             val release = AppRelease.parse(RemoteFiles.get("https://github.com/$repo/releases/download/$tag/update.json", 16384)
                 .toString(Charsets.UTF_8), repo)
             check(release.tag == tag)
-            if (release.code <= BuildConfig.VERSION_CODE) { noRelease(context); return@synchronized }
+            if (release.code <= BuildConfig.VERSION_CODE) {
+                noRelease(context, "최신 버전입니다")
+                return@synchronized
+            }
             prefs(context).edit().putString("available", release.json()).putLong("last_check", System.currentTimeMillis())
-                .remove("error").apply()
+                .remove("error").putString("last_result", "새 버전 ${release.name}").apply()
             notify(context, "새 버전 ${release.name}", if (ready(context)) "업데이트 파일이 준비되었습니다. 눌러서 설치하세요." else "눌러서 변경 사항을 확인하고 업데이트하세요.")
             if (context.getSharedPreferences("maintenance", Context.MODE_PRIVATE).getBoolean("auto_download", true)) {
                 val request = OneTimeWorkRequestBuilder<DownloadUpdateWorker>()
@@ -58,13 +91,16 @@ object AppUpdates {
                 WorkManager.getInstance(context).enqueueUniqueWork("download-update", ExistingWorkPolicy.KEEP, request)
             }
         } catch (e: Exception) {
-            prefs(context).edit().putString("error", e.localizedMessage ?: "업데이트 확인 실패").apply()
+            val timeStr = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
+            prefs(context).edit().putString("error", "${e.localizedMessage ?: "업데이트 확인 실패"} ($timeStr)")
+                .putString("last_result", "확인 실패").apply()
             throw e
         } finally { busy = false }
     }
 
-    private fun noRelease(context: Context) {
-        prefs(context).edit().remove("available").remove("error").putLong("last_check", System.currentTimeMillis()).apply()
+    private fun noRelease(context: Context, resultText: String) {
+        prefs(context).edit().remove("available").remove("error").putLong("last_check", System.currentTimeMillis())
+            .putString("last_result", resultText).apply()
         context.getSystemService(NotificationManager::class.java).cancel(2)
     }
 
@@ -77,7 +113,8 @@ object AppUpdates {
         val partial = File(target.parentFile, "update.part")
         try {
             if (!ready(context)) {
-                val call = RemoteFiles.client.newBuilder().retryOnConnectionFailure(false).build()
+                val call = RemoteFiles.client.newBuilder().retryOnConnectionFailure(false)
+                    .callTimeout(0, TimeUnit.SECONDS).build()
                     .newCall(okhttp3.Request.Builder().url(release.apkUrl).build())
                 onCall(call)
                 check(!stopped()) { "업데이트 다운로드가 취소되었습니다." }

@@ -39,7 +39,7 @@ object Maintenance {
             OneTimeWorkRequestBuilder<FilterWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
     fun checkUpdates(context: Context) {
-        WorkManager.getInstance(context).enqueueUniqueWork("update-manual", ExistingWorkPolicy.KEEP,
+        WorkManager.getInstance(context).enqueueUniqueWork("update-manual", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<CheckUpdateWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
     fun download(context: Context) {

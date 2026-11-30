@@ -120,6 +120,7 @@ class MainActivity : Activity() {
         column.addView(action("앱 업데이트", "GitHub 릴리스 확인 · 다운로드 · 설치") { showUpdates() })
         column.addView(settingSwitch("새 버전 자동 확인", "auto_updates"))
         column.addView(settingSwitch("무제한 네트워크에서 자동 다운로드", "auto_download"))
+        column.addView(settingSwitch("검토용 사전 릴리스 포함", "include_prerelease", false) { if (it) Maintenance.checkUpdates(this) })
         column.addView(action("작동 방식과 한계", "연결·개인정보·지원 범위 안내") { showInfo() })
         column.addView(label("DNS over HTTPS · ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(0, dp(28), 0, 0) })
         if (intent.getBooleanExtra("show_updates", false)) handler.post { showUpdates() }
@@ -199,13 +200,14 @@ class MainActivity : Activity() {
     }
 
     @Suppress("UseSwitchCompatOrMaterialCode")
-    private fun settingSwitch(title: String, key: String): Switch = Switch(this).apply {
+    private fun settingSwitch(title: String, key: String, defaultValue: Boolean = true, onChange: ((Boolean) -> Unit)? = null): Switch = Switch(this).apply {
         text = title; textSize = 14f; setTextColor(Color.WHITE)
         setPadding(0, dp(16), 0, dp(12))
-        isChecked = getSharedPreferences("maintenance", MODE_PRIVATE).getBoolean(key, true)
+        isChecked = getSharedPreferences("maintenance", MODE_PRIVATE).getBoolean(key, defaultValue)
         setOnCheckedChangeListener { _, enabled ->
             getSharedPreferences("maintenance", MODE_PRIVATE).edit().putBoolean(key, enabled).apply()
             Maintenance.schedule(this@MainActivity)
+            onChange?.invoke(enabled)
         }
     }
 
@@ -220,10 +222,12 @@ class MainActivity : Activity() {
                 if (!dialog.isShowing) return
                 val release = AppUpdates.available(this@MainActivity)
                 val prefs = getSharedPreferences("updates", MODE_PRIVATE)
-                dialog.setMessage("현재 ${BuildConfig.VERSION_NAME}\n" + (release?.let {
+                val lastResult = prefs.getString("last_result", null)
+                val statusText = release?.let {
                     "새 버전 ${it.name}" + if (AppUpdates.ready(this@MainActivity)) " · 설치 준비 완료" else " · 다운로드 가능"
-                } ?: "확인된 새 버전이 없습니다.") +
-                    "\n최근 확인 ${date(prefs.getLong("last_check", 0))}\n\n${BuildConfig.UPDATE_REPO}의 공식 릴리스를 사용합니다. 새 버전은 자동 확인하고, 자동 다운로드는 무제한 네트워크에서 진행합니다. 설치할 때 Android의 승인과 ‘이 출처 허용’이 필요할 수 있습니다." +
+                } ?: (lastResult ?: "확인된 새 버전이 없습니다.")
+                dialog.setMessage("현재 ${BuildConfig.VERSION_NAME}\n$statusText" +
+                    "\n최근 확인 ${date(prefs.getLong("last_check", 0))}\n\n${BuildConfig.UPDATE_REPO}의 정식 릴리스를 확인합니다. ‘사전 릴리스 포함’을 켜면 검토용 사전 릴리스도 받습니다. 새 버전은 자동 확인하고, 자동 다운로드는 무제한 네트워크에서 진행합니다. 설치할 때 Android의 승인과 ‘이 출처 허용’이 필요할 수 있습니다." +
                     (if (AppUpdates.busy) "\n\n처리 중…" else "") + (prefs.getString("error", null)?.let { "\n\n오류: $it" } ?: ""))
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
                     text = if (AppUpdates.ready(this@MainActivity)) "업데이트 설치" else "다운로드"
