@@ -1,0 +1,4 @@
+<resources>
+    <string name="stats">차단 %1$d건  /  DNS %2$d건</string>
+    <string name="rules_count">등록된 차단 도메인 %1$d개 · DNS 처리 실패 %2$d건</string>
+</resources>

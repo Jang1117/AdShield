@@ -1,0 +1,24 @@
+# Small starter list; exact domains and all subdomains are matched.
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+google-analytics.com
+adservice.google.com
+app-measurement.com
+ads.mopub.com
+applovin.com
+applvn.com
+unityads.unity3d.com
+ads-unity.com
+adcolony.com
+chartboost.com
+vungle.com
+inmobi.com
+adsrvr.org
+criteo.com
+criteo.net
+taboola.com
+outbrain.com
+amazon-adsystem.com
+scorecardresearch.com
+quantserve.com
