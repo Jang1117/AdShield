@@ -78,57 +78,62 @@ def edit(title, domain):
     click("저장")
 
 
-assert SERIAL.startswith("emulator-") and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1", "Disposable emulator required"
-private_dns = adb("shell", "settings", "get", "global", "private_dns_mode").decode().strip()
-try:
-    adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"), timeout=90)
-    adb("shell", "pm", "clear", "com.jang.adshield")
-    adb("shell", "settings", "put", "global", "private_dns_mode", "off")
-    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-    adb("shell", "wm", "dismiss-keyguard")
-    adb("shell", "am", "start", "-n", "com.jang.adshield/.MainActivity")
-    time.sleep(1)
-    click("차단 켜기")
-    click("계속")
-    click(resource="android:id/button1", optional=True)  # Android VPN confirmation
-    click(resource="com.android.permissioncontroller:id/permission_allow_button", optional=True)
-    check_screen("DNS 필터 실행 중")
-    if os.environ.get("ADSHIELD_BOOTSTRAP_ONLY") == "1":
-        results.append({"vpn_permission_bootstrap": "passed"})
-        sys.exit(0)
-    dns("doubleclick.net", 3)
-    dns("example.com", 0)
-    lookup = adb("shell", "ping", "-c", "1", "-W", "1", "www.iana.org", check=False)
-    assert b"PING " in lookup, lookup
-    results.append({"android_system_resolver": "passed"})
-    edit("차단 목록", "example.com")
-    dns("example.com", 3)
-    edit("허용 목록", "example.com")
-    dns("example.com", 0)
-    results.append({"live_rule_updates": "passed"})
-    click("보상형 광고")
-    click("1분 허용")
-    check_screen("광고 잠시 허용 중")
-    dns("doubleclick.net", 0)
-    click("지금 차단 재개")
-    check_screen("DNS 필터 실행 중")
-    dns("doubleclick.net", 3)
-    results.append({"pause_and_resume": "passed"})
-    for _ in range(3):
-        click("차단 끄기")
-        check_screen("차단이 꺼져 있습니다")
+def main():
+    assert SERIAL.startswith("emulator-") and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1", "Disposable emulator required"
+    private_dns = adb("shell", "settings", "get", "global", "private_dns_mode").decode().strip()
+    try:
+        adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"), timeout=90)
+        adb("shell", "pm", "clear", "com.jang.adshield")
+        adb("shell", "settings", "put", "global", "private_dns_mode", "off")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        adb("shell", "am", "start", "-n", "com.jang.adshield/.MainActivity")
+        time.sleep(1)
         click("차단 켜기")
+        click("계속")
+        click(resource="android:id/button1", optional=True)  # Android VPN confirmation
+        click(resource="com.android.permissioncontroller:id/permission_allow_button", optional=True)
+        check_screen("DNS 필터 실행 중")
+        if os.environ.get("ADSHIELD_BOOTSTRAP_ONLY") == "1":
+            results.append({"vpn_permission_bootstrap": "passed"})
+            sys.exit(0)
+        dns("doubleclick.net", 3)
+        dns("example.com", 0)
+        lookup = adb("shell", "ping", "-c", "1", "-W", "1", "www.iana.org", check=False)
+        assert b"PING " in lookup, lookup
+        results.append({"android_system_resolver": "passed"})
+        edit("차단 목록", "example.com")
+        dns("example.com", 3)
+        edit("허용 목록", "example.com")
+        dns("example.com", 0)
+        results.append({"live_rule_updates": "passed"})
+        click("보상형 광고")
+        click("1분 허용")
+        check_screen("광고 잠시 허용 중")
+        dns("doubleclick.net", 0)
+        click("지금 차단 재개")
         check_screen("DNS 필터 실행 중")
         dns("doubleclick.net", 3)
-    results.append({"start_stop_cycles": 3})
-    (REPORTS / "connected.png").write_bytes(adb("exec-out", "screencap", "-p"))
-    click("차단 끄기")
-    check_screen("차단이 꺼져 있습니다")
-    results.append({"stopped": "passed"})
-finally:
-    if private_dns == "null":
-        adb("shell", "settings", "delete", "global", "private_dns_mode", check=False)
-    else:
-        adb("shell", "settings", "put", "global", "private_dns_mode", private_dns, check=False)
-    (REPORTS / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-print(json.dumps(results, ensure_ascii=False, indent=2))
+        results.append({"pause_and_resume": "passed"})
+        for _ in range(3):
+            click("차단 끄기")
+            check_screen("차단이 꺼져 있습니다")
+            click("차단 켜기")
+            check_screen("DNS 필터 실행 중")
+            dns("doubleclick.net", 3)
+        results.append({"start_stop_cycles": 3})
+        (REPORTS / "connected.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        click("차단 끄기")
+        check_screen("차단이 꺼져 있습니다")
+        results.append({"stopped": "passed"})
+    finally:
+        if private_dns == "null":
+            adb("shell", "settings", "delete", "global", "private_dns_mode", check=False)
+        else:
+            adb("shell", "settings", "put", "global", "private_dns_mode", private_dns, check=False)
+        (REPORTS / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(results, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -62,6 +62,8 @@ python scripts/package_release.py
 
 단위 테스트는 DNS·체크섬·EDNS·비정상 입력, 규칙 우선순위, hosts 파싱, 일시 해제 기한, 릴리스 메타데이터와 다운로드 상한을 확인합니다. Android 통합 테스트는 실제 DoH·해제 만료, 필터 다운로드, APK 해시·버전·서명 검사를 확인합니다. `scripts/smoke_test.py`는 폐기 가능한 에뮬레이터에서 실제 UI와 VPN의 차단·허용 편집 및 반복 연결을 검사합니다.
 
+0.2.0은 단위 테스트 14개, Android 16 에뮬레이터 통합 테스트 3개와 UI 검사를 통과했습니다. Lint 오류는 없으며 의존성 새 버전 및 KTX 사용 제안 경고가 남아 있습니다. `scripts/update_smoke_test.py`는 같은 배포용 서명의 낮은 테스트 버전에서 실제 GitHub 업데이트 확인, 자동 다운로드, 알림, 시스템 설치 승인, 설정 보존을 확인합니다.
+
 통합 테스트 픽스처는 `app/build/update-test-assets/`의 `valid-update.apk`와 `wrong-signer.apk`입니다. 코드 2의 개발용/배포용 APK를 각각 복사한 뒤 `-PupgradeTestBase`로 코드 1의 개발용 설치본과 테스트 APK를 빌드하세요. **이 옵션의 APK는 배포하지 마세요.** VPN 권한을 한 번 승인해야 합니다. `ADSHIELD_BOOTSTRAP_ONLY=1`로 smoke 스크립트를 실행하면 권한 승인까지만 진행합니다. 테스트는 실제 외부 네트워크를 사용합니다.
 
 ## 한계와 개인정보
