@@ -8,3 +8,33 @@ t.naverads.com
 searchad-phinf.pstatic.net
 naverpa-phinf.pstatic.net
 nva.aagag.com
+
+# Reviewed on https://newtoki1.org/ (2026-12-01): visit/click tracker and banner destinations.
+# apitk.peertrk.com and toki.peertrk.com stay allowed (they also serve content thumbnails).
+whoas.xyz
+tokki.casino
+ptt-111.com
+ez10x.com
+dino-888.com
+ess-1313.com
+lucifer.bet
+bitflex.live
+cd-a913.com
+ggr-7384.com
+euro88dr.com
+tg-dd.com
+bit365.lol
+dgg-0092.com
+zz-gu.com
+cha-714.com
+zxc.bet
+cba-111.com
+dm-oo.com
+shobu.casino
+gd330904.com
+hb-mb.com
+smtb-0042.com
+ht7824.com
+zr329.com
+lg-oo.com
+danf-0010.com

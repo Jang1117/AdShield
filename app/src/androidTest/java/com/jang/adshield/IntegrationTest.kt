@@ -81,6 +81,21 @@ class IntegrationTest {
         }
     }
 
+    @Test fun newtokiTrackerAndGamblingDestinationsBlockedWhileThumbnailHostsWork() {
+        assertNull(VpnService.prepare(context))
+        context.startForegroundService(Intent(context, DnsVpnService::class.java))
+        Thread.sleep(1500)
+        try {
+            listOf("whoas.xyz", "tokki.casino", "danf-0010.com").forEach {
+                assertEquals(it, 3, dns(it))
+            }
+            assertEquals(0, dns("apitk.peertrk.com"))
+            assertEquals(0, dns("toki.peertrk.com"))
+        } finally {
+            context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.STOP))
+        }
+    }
+
     @Test fun partialRefreshKeepsLastGoodKoreanFilter() {
         FilterRepository.refresh(context)
         val previous = FilterRepository.cachedDomains(context)
