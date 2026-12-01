@@ -1,0 +1,11 @@
+<resources>
+    <item name="exclusions_root" type="id" />
+    <item name="exclusions_search" type="id" />
+    <item name="exclusions_status" type="id" />
+    <item name="exclusions_selected_only" type="id" />
+    <item name="exclusions_list" type="id" />
+    <item name="exclusions_row_check" type="id" />
+    <item name="exclusions_apply" type="id" />
+    <item name="exclusions_cancel" type="id" />
+    <item name="exclusions_clear" type="id" />
+</resources>

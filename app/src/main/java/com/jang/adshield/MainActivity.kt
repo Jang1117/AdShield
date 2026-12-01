@@ -383,11 +383,7 @@ class MainActivity : Activity() {
     }
 
     private fun showExcludedApps() {
-        AppExclusionsDialog.show(this) {
-            restartIfActive()
-            refresh()
-            toast("제외 설정을 저장했습니다. 실행 중인 게임은 다시 실행해 주세요.")
-        }
+        startActivity(Intent(this, AppExclusionsActivity::class.java))
     }
 
     private fun showDnsServers() {
