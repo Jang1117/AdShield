@@ -1,4 +1,6 @@
 <resources>
     <string name="stats">차단 %1$d건  /  DNS %2$d건</string>
     <string name="rules_count">등록된 차단 도메인 %1$d개 · DNS 처리 실패 %2$d건</string>
+    <string name="skip_service_label">AdShield 유튜브 광고 건너뛰기</string>
+    <string name="skip_service_description">유튜브 앱에서 건너뛰기 버튼이 나타나면 대신 눌러 줍니다. 유튜브 앱 화면만 확인하며 내용을 저장하거나 전송하지 않습니다.</string>
 </resources>

@@ -125,6 +125,8 @@ class MainActivity : Activity() {
         column.addView(settingSwitch("새 버전 자동 확인", "auto_updates"))
         column.addView(settingSwitch("무제한 네트워크에서 자동 다운로드", "auto_download"))
         column.addView(settingSwitch("검토용 사전 릴리스 포함", "include_prerelease", false) { if (it) Maintenance.checkUpdates(this) })
+        column.addView(label("유튜브", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
+        column.addView(action("유튜브 광고 자동 건너뛰기", "건너뛰기 버튼이 뜨는 광고 자동 클릭 · 접근성 권한 필요") { showSkipSetup() })
         column.addView(action("작동 방식과 한계", "연결·개인정보·지원 범위 안내") { showInfo() })
         column.addView(label("DNS over HTTPS · ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(0, dp(28), 0, 0) })
         if (intent.getBooleanExtra("show_updates", false)) handler.post { showUpdates() }
@@ -319,11 +321,44 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         val server = DohServer.byId(prefs.getString("doh_server", null))
         AlertDialog.Builder(this).setTitle("AdShield ${BuildConfig.VERSION_NAME}")
-            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 단, 이번 연결 중 최근 차단 20개는 메모리에만 임시 보관하여 표시하며 연결 종료 시 완전히 삭제됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
+            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 유튜브 광고 자동 건너뛰기를 켜면 접근성 서비스를 통해 유튜브 앱 화면에서 건너뛰기 버튼만 확인해 대신 누르며, 화면 내용을 저장하거나 전송하지 않습니다. (영상 내 스폰서 협찬 구간이나 피드 광고 카드는 지원하지 않습니다)\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 단, 이번 연결 중 최근 차단 20개는 메모리에만 임시 보관하여 표시하며 연결 종료 시 완전히 삭제됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
             .setNeutralButton("오픈소스", { _, _ ->
                 val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
                 AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setMessage(text).setPositiveButton("확인", null).show()
             }).setPositiveButton("확인", null).show()
+    }
+
+    private fun showSkipSetup() {
+        val serviceOn = SkipSettings.serviceEnabled(this)
+        val appOn = SkipSettings.enabled(this)
+        val count = SkipSettings.count(this)
+        AlertDialog.Builder(this).setTitle("유튜브 광고 자동 건너뛰기")
+            .setMessage("""
+                유튜브 앱에서 '건너뛰기' 버튼이 나타나면 대신 눌러 줍니다.
+
+                • 건너뛸 수 없는 광고(15~30초)와 피드/검색 광고 카드는 건너뛰지 못합니다.
+                • 건너뛰기 버튼이 뜨기까지 약 5초간은 광고가 정상 재생됩니다.
+                • 영상 안의 자체 협찬(스폰서) 구간 건너뛰기는 지원하지 않습니다.
+                • 접근성 권한을 사용합니다. 유튜브 앱(com.google.android.youtube) 화면 이벤트만 확인하며 화면 내용을 저장하거나 전송하지 않습니다.
+                • 안드로이드 13 이상에서 직접 설치한 앱은 시스템 설정 > 앱 정보에서 '제한된 설정 허용'이 먼저 필요할 수 있습니다.
+
+                • 지금까지 건너뛴 횟수: ${count}회
+                • 시스템 접근성 서비스 상태: ${if (serviceOn) "켜짐" else "꺼짐 (설정 필요)"}
+                • 앱 내 동작 상태: ${if (appOn) "사용 중" else "꺼짐"}
+            """.trimIndent())
+            .setNegativeButton("닫기", null)
+            .setNeutralButton(if (appOn) "앱 동작 끄기" else "앱 동작 켜기") { _, _ ->
+                SkipSettings.setEnabled(this, !appOn)
+                toast(if (!appOn) "자동 건너뛰기를 켰습니다." else "자동 건너뛰기를 껐습니다.")
+            }
+            .setPositiveButton("접근성 설정 열기") { _, _ ->
+                SkipSettings.setEnabled(this, true)
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (e: Exception) {
+                    toast("접근성 설정을 열 수 없습니다: ${e.message}")
+                }
+            }.show()
     }
 
     private fun restartIfActive() {
