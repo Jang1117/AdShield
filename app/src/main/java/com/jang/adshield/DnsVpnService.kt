@@ -27,7 +27,12 @@ class DnsVpnService : VpnService() {
     private var session: Session? = null
     private val pauseRefresh = object : Runnable {
         override fun run() {
-            if (ShieldState.paused()) main.postDelayed(this, 1000) else updateNotification()
+            if (ShieldState.paused()) {
+                main.postDelayed(this, 1000)
+            } else {
+                ShieldState.resumedAt.set(SystemClock.elapsedRealtime())
+                updateNotification()
+            }
         }
     }
 
@@ -36,7 +41,13 @@ class DnsVpnService : VpnService() {
         if (intent?.action == PAUSE || intent?.action == RESUME) {
             if (session == null) { stopSelf(); return START_NOT_STICKY }
             val duration = if (intent.action == RESUME) 0L else intent.getLongExtra("duration", 60000).coerceIn(1000, 300000)
-            ShieldState.pauseUntil.set(if (duration == 0L) 0 else SystemClock.elapsedRealtime() + duration)
+            if (duration == 0L) {
+                ShieldState.pauseUntil.set(0)
+                ShieldState.resumedAt.set(SystemClock.elapsedRealtime())
+            } else {
+                ShieldState.pauseUntil.set(SystemClock.elapsedRealtime() + duration)
+                ShieldState.resumedAt.set(0)
+            }
             main.removeCallbacks(pauseRefresh)
             if (duration > 0) main.postDelayed(pauseRefresh, 1000)
             updateNotification()
@@ -61,6 +72,7 @@ class DnsVpnService : VpnService() {
             ShieldState.blocked.set(0)
             ShieldState.failed.set(0)
             ShieldState.pauseUntil.set(0)
+            ShieldState.resumedAt.set(0)
             ShieldState.active = true
             Thread({ readPackets(current) }, "adshield-tun").start()
         } catch (e: Exception) {
@@ -111,7 +123,7 @@ class DnsVpnService : VpnService() {
                                     if (current.alive.get()) ShieldState.failed.incrementAndGet()
                                     DnsPacket.error(query, 2)
                                 }
-                                write(current, query, answer)
+                                write(current, query, if (ShieldState.paused()) DnsPacket.capTtl(answer, 5) else answer)
                             }
                         }
                     } catch (_: RejectedExecutionException) {
@@ -157,17 +169,27 @@ class DnsVpnService : VpnService() {
         val pauseIntent = PendingIntent.getService(this, 2,
             Intent(this, DnsVpnService::class.java).setAction(if (paused) RESUME else PAUSE).putExtra("duration", 60000L),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val longPause = PendingIntent.getService(this, 4,
+            Intent(this, DnsVpnService::class.java).setAction(PAUSE).putExtra("duration", 300000L),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val contentText = when {
+            paused -> "선택한 시간이 지나면 자동으로 차단합니다. DNS 암호화는 유지됩니다."
+            ShieldState.recentlyResumed() -> "차단을 재개했습니다. 허용 중 받은 광고 주소는 수분 내 만료됩니다."
+            else -> "광고·추적 도메인 차단 · DNS 암호화 켜짐"
+        }
         return Notification.Builder(this, "protection").setSmallIcon(R.drawable.ic_shield)
             .setContentTitle(if (paused) "보상형 광고 · 잠시 허용 중" else "AdShield 실행 중")
-            .setContentText(if (paused) "선택한 시간이 지나면 자동으로 차단합니다. DNS 암호화는 유지됩니다." else "광고·추적 도메인 차단 · DNS 암호화 켜짐")
+            .setContentText(contentText)
             .setContentIntent(openApp()).setOngoing(true)
             .addAction(Notification.Action.Builder(null, if (paused) "지금 차단 재개" else "1분 허용", pauseIntent).build())
+            .apply { if (!paused) addAction(Notification.Action.Builder(null, "5분 허용", longPause).build()) }
             .addAction(Notification.Action.Builder(null, "중지", stopIntent).build()).build()
     }
 
     private fun stop() {
         main.removeCallbacks(pauseRefresh)
         ShieldState.pauseUntil.set(0)
+        ShieldState.resumedAt.set(0)
         session?.close()
         session = null
         ShieldState.active = false
@@ -180,7 +202,7 @@ class DnsVpnService : VpnService() {
         if (session != null) getSystemService(NotificationManager::class.java).notify(1, notification())
     }
     override fun onDestroy() {
-        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0)
+        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0); ShieldState.resumedAt.set(0)
         session?.close(); session = null; ShieldState.active = false; super.onDestroy()
     }
 

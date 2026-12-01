@@ -137,8 +137,17 @@ class MainActivity : Activity() {
     private fun refresh() {
         val active = ShieldState.active
         val paused = active && ShieldState.paused()
+        val recentlyResumed = active && ShieldState.recentlyResumed()
         status.text = if (paused) "광고 잠시 허용 중" else if (active) "DNS 필터 실행 중" else "차단이 꺼져 있습니다"
-        description.text = ShieldState.error ?: if (paused) "${ShieldState.remainingSeconds()}초 후 자동으로 차단합니다.\nDNS 암호화는 유지됩니다." else if (active) "광고·추적 도메인 차단과 DNS 암호화를 사용하고 있습니다." else "광고·추적 도메인을 차단하려면\n아래 버튼을 눌러 주세요."
+        description.text = ShieldState.error ?: if (paused) {
+            "${ShieldState.remainingSeconds()}초 후 자동으로 차단합니다.\nDNS 암호화는 유지됩니다."
+        } else if (recentlyResumed) {
+            "차단을 재개했습니다. 허용 중 받은 광고 주소가 만료되려면 최대 몇 분 걸릴 수 있습니다. 바로 적용하려면 차단을 껐다 켜고 게임을 다시 실행하세요."
+        } else if (active) {
+            "광고·추적 도메인 차단과 DNS 암호화를 사용하고 있습니다."
+        } else {
+            "광고·추적 도메인을 차단하려면\n아래 버튼을 눌러 주세요."
+        }
         pauseButton.isEnabled = active
         pauseButton.alpha = if (active) 1f else 0.5f
         pauseButton.text = if (paused) "지금 차단 재개" else "보상형 광고 · 잠시 허용"
@@ -192,7 +201,7 @@ class MainActivity : Activity() {
 
     private fun showPauseOptions() {
         AlertDialog.Builder(this).setTitle("보상형 광고 · 잠시 허용")
-            .setItems(arrayOf("1분 허용", "3분 허용", "5분 허용")) { _, index ->
+            .setItems(arrayOf("1분 허용", "3분 허용 (권장)", "5분 허용")) { _, index ->
                 val duration = longArrayOf(60000, 180000, 300000)[index]
                 startService(Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.PAUSE).putExtra("duration", duration))
                 toast("기기 전체의 차단을 잠시 해제합니다. 게임에서 광고를 다시 요청해 주세요.")

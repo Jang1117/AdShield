@@ -12,8 +12,10 @@ object ShieldState {
     val blocked = AtomicLong()
     val failed = AtomicLong()
     val pauseUntil = AtomicLong()
+    val resumedAt = AtomicLong()
     fun paused(now: Long = SystemClock.elapsedRealtime()) = pauseUntil.get() > now
     fun remainingSeconds() = ((pauseUntil.get() - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000
+    fun recentlyResumed(now: Long = SystemClock.elapsedRealtime()) = resumedAt.get() != 0L && now - resumedAt.get() < 300_000
 
     @Synchronized fun reload(context: Context) {
         val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)

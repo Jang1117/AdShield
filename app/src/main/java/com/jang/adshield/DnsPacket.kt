@@ -65,6 +65,47 @@ object DnsPacket {
 
     fun truncated(response: ByteArray) = response.size >= 12 && (response[2].toInt() and 2) != 0
 
+    /**
+     * Lowers answer/authority/additional TTLs to at most [maxTtl] seconds.
+     * The EDNS OPT pseudo-record (type 41) stores flags in its TTL field and is left alone.
+     * Malformed input is returned unchanged.
+     */
+    fun capTtl(response: ByteArray, maxTtl: Int): ByteArray {
+        if (response.size < 12) return response
+        val out = response.copyOf()
+        var pos = 12
+        repeat(u16(out, 4)) {                       // question section
+            pos = skipName(out, pos) ?: return response
+            pos += 4
+            if (pos > out.size) return response
+        }
+        repeat(u16(out, 6) + u16(out, 8) + u16(out, 10)) {   // answer + authority + additional
+            pos = skipName(out, pos) ?: return response
+            if (pos + 10 > out.size) return response
+            if (u16(out, pos) != 41) {
+                val ttl = (u16(out, pos + 4).toLong() shl 16) or u16(out, pos + 6).toLong()
+                if (ttl > maxTtl) { put16(out, pos + 4, maxTtl ushr 16); put16(out, pos + 6, maxTtl and 0xffff) }
+            }
+            pos += 10 + u16(out, pos + 8)
+            if (pos > out.size) return response
+        }
+        return out
+    }
+
+    private fun skipName(b: ByteArray, start: Int): Int? {
+        var pos = start
+        while (pos < b.size) {
+            val length = b[pos].toInt() and 255
+            when {
+                length == 0 -> return pos + 1
+                length and 0xc0 == 0xc0 -> return if (pos + 2 <= b.size) pos + 2 else null
+                length and 0xc0 != 0 -> return null
+                else -> pos += 1 + length
+            }
+        }
+        return null
+    }
+
     fun reply(query: Query, dns: ByteArray): ByteArray {
         require(dns.size <= 32739)
         val result = ByteArray(28 + dns.size)

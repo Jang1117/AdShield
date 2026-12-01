@@ -89,6 +89,50 @@ class DnsPacketTest {
         for (size in valid.indices) DnsPacket.parse(valid.copyOf(size))
     }
 
+    private fun bytes(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+
+    @Test fun capTtlLowersAnswerButKeepsOptFlags() {
+        val response = bytes(
+            0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 1,
+            1, 'a'.code, 3, 'c'.code, 'o'.code, 'm'.code, 0, 0, 1, 0, 1,
+            0xc0, 12, 0, 1, 0, 1, 0, 0, 1, 0x2c, 0, 4, 1, 2, 3, 4,
+            0, 0, 41, 0x10, 0, 0, 0, 0x80, 0, 0, 0
+        )
+        val capped = DnsPacket.capTtl(response, 5)
+        assertArrayEquals(bytes(0, 0, 0, 5), capped.copyOfRange(29, 33))
+        assertArrayEquals(response.copyOfRange(44, 48), capped.copyOfRange(44, 48))
+    }
+
+    @Test fun capTtlReturnsMalformedInputUnchanged() {
+        val broken = bytes(0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0, 1, 'a'.code)
+        assertArrayEquals(broken, DnsPacket.capTtl(broken, 5))
+        assertArrayEquals(ByteArray(10), DnsPacket.capTtl(ByteArray(10), 5))
+    }
+
+    @Test fun capTtlKeepsLowTtlUnchanged() {
+        val response = bytes(
+            0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
+            1, 'a'.code, 3, 'c'.code, 'o'.code, 'm'.code, 0, 0, 1, 0, 1,
+            0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 3, 0, 4, 1, 2, 3, 4
+        )
+        val capped = DnsPacket.capTtl(response, 5)
+        assertArrayEquals(bytes(0, 0, 0, 3), capped.copyOfRange(29, 33))
+    }
+
+    @Test fun capTtlHandlesMultipleRecordsAndAuthorities() {
+        val response = bytes(
+            0x12, 0x34, 0x81, 0x80, 0, 1, 0, 2, 0, 1, 0, 0,
+            1, 'a'.code, 3, 'c'.code, 'o'.code, 'm'.code, 0, 0, 1, 0, 1,
+            0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4,
+            0xc0, 12, 0, 1, 0, 1, 0, 0, 1, 0, 0, 4, 5, 6, 7, 8,
+            0xc0, 14, 0, 2, 0, 1, 0, 0, 2, 0, 0, 4, 1, 2, 3, 4
+        )
+        val capped = DnsPacket.capTtl(response, 5)
+        assertArrayEquals(bytes(0, 0, 0, 5), capped.copyOfRange(29, 33))
+        assertArrayEquals(bytes(0, 0, 0, 5), capped.copyOfRange(45, 49))
+        assertArrayEquals(bytes(0, 0, 0, 5), capped.copyOfRange(61, 65))
+    }
+
     private fun sum(data: ByteArray): Int {
         var sum = 0
         for (i in data.indices step 2) sum += ((data[i].toInt() and 255) shl 8) +
