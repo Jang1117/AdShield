@@ -108,6 +108,9 @@ class MainActivity : Activity() {
         column.addView(label("내 필터", 20, Color.WHITE, true))
         column.addView(action("차단 목록", "추가로 차단할 도메인을 관리합니다") { editRules("blocked", "차단 목록") })
         column.addView(action("허용 목록", "차단에서 제외할 도메인을 관리합니다") { editRules("allowed", "허용 목록") })
+        column.addView(action("앱별 제외", "선택한 앱은 차단하지 않고 원래 DNS를 사용합니다") { showExcludedApps() })
+        column.addView(action("최근 차단 도메인", "이번 연결에서 막은 도메인 20개 · 저장하지 않음") { showRecentBlocked() })
+        column.addView(action("필터 목록 관리", "기본 목록 켜기/끄기 · 추천 목록 · 사용자 목록 추가") { showFilterSources() })
         column.addView(label("자동 관리", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
         maintenanceStatus = label("", 13, muted)
         column.addView(maintenanceStatus)
@@ -115,6 +118,7 @@ class MainActivity : Activity() {
             Maintenance.refreshFilter(this); toast("필터 갱신을 요청했습니다.")
         })
         column.addView(settingSwitch("필터 자동 갱신", "auto_filter"))
+        column.addView(action("DNS 서버", "허용된 조회를 보낼 암호화 DNS 서버") { showDnsServers() })
         updateStatus = label("", 14, mint).apply { setPadding(0, dp(20), 0, dp(8)) }
         column.addView(updateStatus)
         column.addView(action("앱 업데이트", "GitHub 릴리스 확인 · 다운로드 · 설치") { showUpdates() })
@@ -155,9 +159,14 @@ class MainActivity : Activity() {
         stats.text = getString(R.string.stats, ShieldState.blocked.get(), ShieldState.queries.get())
         rulesCount.text = getString(R.string.rules_count, ShieldState.rules.size, ShieldState.failed.get())
         val maintenance = getSharedPreferences("maintenance", MODE_PRIVATE)
+        val sources = FilterRepository.sources(this)
+        val sourceDetails = sources.joinToString(" · ") { src ->
+            val count = maintenance.getInt("filter_count_${src.id}", 0)
+            "${src.label} ${count}개"
+        }
         maintenanceStatus.text = if (FilterRepository.busy) "필터를 갱신하고 있습니다…" else {
             "원격 필터 ${maintenance.getInt("filter_count", 0)}개 · 최근 갱신 ${date(maintenance.getLong("filter_success", 0))}\n" +
-                "StevenBlack ${maintenance.getInt("filter_count_stevenblack", 0)}개 · YousList ${maintenance.getInt("filter_count_youslist", 0)}개" +
+                (if (sourceDetails.isNotEmpty()) sourceDetails else "활성화된 필터 없음") +
                 (maintenance.getString("filter_error", null)?.let { "\n갱신 실패: $it · 실패한 출처는 이전 목록 유지" } ?: "")
         }
         val available = AppUpdates.available(this)
@@ -170,9 +179,10 @@ class MainActivity : Activity() {
 
     private fun prepareVpn() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val server = DohServer.byId(prefs.getString("doh_server", null))
         if (!prefs.getBoolean("disclosure_doh", false)) {
             AlertDialog.Builder(this).setTitle("DNS 필터 연결 안내")
-                .setMessage("AdShield는 로컬 VPN으로 기본 DNS 요청만 처리합니다. 광고·추적 도메인은 기기에서 차단하며, 허용된 조회는 Cloudflare로 HTTPS 암호화하여 전송합니다. 웹페이지와 HTTPS 내용을 복호화하지 않고 조회 도메인 기록을 저장하지 않습니다.\n\n보상형 광고를 위해 잠시 허용하면 선택한 시간 동안 기기 전체의 도메인 차단이 해제됩니다. DNS 암호화는 유지되며 시간이 지나면 차단이 자동 재개됩니다. 광고 시청 보상은 게임이 결정합니다.\n\n다른 VPN과 동시에 사용할 수 없습니다. 자체 보안 DNS를 쓰는 앱과 일부 광고는 차단되지 않습니다. Android VPN 설정의 ‘VPN 없는 연결 차단’은 꺼 두세요.")
+                .setMessage("AdShield는 로컬 VPN으로 기본 DNS 요청만 처리합니다. 광고·추적 도메인은 기기에서 차단하며, 허용된 조회는 ${server.label}로 HTTPS 암호화하여 전송합니다. 웹페이지와 HTTPS 내용을 복호화하지 않고 조회 도메인 기록을 저장하지 않습니다.\n\n보상형 광고를 위해 잠시 허용하면 선택한 시간 동안 기기 전체의 도메인 차단이 해제됩니다. DNS 암호화는 유지되며 시간이 지나면 차단이 자동 재개됩니다. 광고 시청 보상은 게임이 결정합니다.\n\n다른 VPN과 동시에 사용할 수 없습니다. 자체 보안 DNS를 쓰는 앱과 일부 광고는 차단되지 않습니다. Android VPN 설정의 ‘VPN 없는 연결 차단’은 꺼 두세요.")
                 .setNegativeButton("취소", null).setPositiveButton("계속") { _, _ ->
                     prefs.edit().putBoolean("disclosure_doh", true).apply(); requestConnection()
                 }.show()
@@ -306,12 +316,207 @@ class MainActivity : Activity() {
     }
 
     private fun showInfo() {
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val server = DohServer.byId(prefs.getString("doh_server", null))
         AlertDialog.Builder(this).setTitle("AdShield ${BuildConfig.VERSION_NAME}")
-            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 Cloudflare DNS over HTTPS로 암호화합니다. 실패해도 평문 DNS로 전환하지 않습니다.\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다.\n• 필터는 StevenBlack/hosts + YousList를 매일 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 통계는 새 연결에서 초기화됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
+            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 단, 이번 연결 중 최근 차단 20개는 메모리에만 임시 보관하여 표시하며 연결 종료 시 완전히 삭제됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
             .setNeutralButton("오픈소스", { _, _ ->
                 val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
                 AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setMessage(text).setPositiveButton("확인", null).show()
             }).setPositiveButton("확인", null).show()
+    }
+
+    private fun restartIfActive() {
+        if (ShieldState.active) {
+            startForegroundService(Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.RESTART))
+        }
+    }
+
+    private fun showExcludedApps() {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        if (apps.isEmpty()) {
+            toast("실행 가능한 앱을 찾을 수 없습니다.")
+            return
+        }
+        val selected = AppExclusions.get(this).toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].first in selected }
+        AlertDialog.Builder(this).setTitle("차단에서 제외할 앱")
+            .setMessage("선택한 앱은 광고 차단과 암호화 DNS를 거치지 않고 원래 DNS를 사용합니다. 게임 전용으로 권장합니다.")
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, i, on ->
+                if (on) selected += apps[i].first else selected -= apps[i].first
+            }
+            .setNegativeButton("취소", null)
+            .setPositiveButton("저장") { _, _ ->
+                AppExclusions.set(this, selected)
+                restartIfActive()
+                toast("제외 앱 목록을 저장했습니다.")
+            }
+            .show()
+    }
+
+    private fun showRecentBlocked() {
+        val items = ShieldState.recentBlocked()
+        if (items.isEmpty()) {
+            toast("이번 연결에서 차단한 도메인이 아직 없습니다.")
+            return
+        }
+        AlertDialog.Builder(this).setTitle("최근 차단한 도메인")
+            .setItems(items.toTypedArray()) { _, i -> confirmAllow(items[i]) }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    private fun confirmAllow(domain: String) {
+        AlertDialog.Builder(this).setTitle("허용 목록에 추가")
+            .setMessage("$domain 과 하위 도메인을 허용합니다. 광고·추적 도메인이면 광고가 다시 나올 수 있습니다.")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("허용") { _, _ ->
+                Thread({
+                    ShieldState.allow(applicationContext, domain)
+                    runOnUiThread { refresh(); toast("허용 목록에 추가했습니다.") }
+                }, "adshield-allow").start()
+            }.show()
+    }
+
+    private fun showDnsServers() {
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val current = DohServer.all.indexOf(DohServer.byId(prefs.getString("doh_server", null)))
+        AlertDialog.Builder(this).setTitle("DNS 서버")
+            .setSingleChoiceItems(DohServer.all.map { it.label }.toTypedArray(), current) { dialog, i ->
+                val chosen = DohServer.all[i]
+                prefs.edit().putString("doh_server", chosen.id).apply()
+                restartIfActive()
+                dialog.dismiss()
+                if (chosen.id == "adguard") {
+                    toast("AdGuard DNS는 서버 자체에서 광고를 차단하므로, '잠시 허용'이나 허용 목록이 동작하지 않을 수 있습니다.")
+                } else {
+                    toast("${chosen.label} 서버로 변경했습니다.")
+                }
+            }.setNegativeButton("닫기", null).show()
+    }
+
+    private fun showFilterSources() {
+        val items = arrayOf(
+            "기본 필터 켜기/끄기",
+            "추천 필터 추가 (HaGeZi)",
+            "필터 직접 추가 (HTTPS URL)",
+            "사용자 필터 목록 관리"
+        )
+        AlertDialog.Builder(this).setTitle("필터 목록 관리")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showBuiltinFilters()
+                    1 -> showPresetFilters()
+                    2 -> promptAddCustomFilter()
+                    3 -> showCustomFilters()
+                }
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    private fun showBuiltinFilters() {
+        val names = FilterRepository.builtin.map { it.label }.toTypedArray()
+        val checked = BooleanArray(FilterRepository.builtin.size) {
+            FilterRepository.isBuiltinEnabled(this, FilterRepository.builtin[it].id)
+        }
+        AlertDialog.Builder(this).setTitle("기본 필터")
+            .setMultiChoiceItems(names, checked) { _, i, on ->
+                FilterRepository.setBuiltinEnabled(this, FilterRepository.builtin[i].id, on)
+            }
+            .setPositiveButton("적용") { _, _ ->
+                Thread({
+                    ShieldState.reload(applicationContext)
+                    runOnUiThread { refresh(); toast("기본 필터 설정을 적용했습니다.") }
+                }, "adshield-reload").start()
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    private fun showPresetFilters() {
+        val presets = FilterRepository.presets
+        val items = presets.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("추천 필터 추가")
+            .setItems(items) { _, i ->
+                val preset = presets[i]
+                try {
+                    FilterRepository.addCustom(this, preset.first, preset.second)
+                    toast("${preset.first} 필터를 추가했습니다. 다운로드를 시작합니다.")
+                    Thread({
+                        Maintenance.refreshFilter(applicationContext)
+                    }, "adshield-refresh").start()
+                } catch (e: Exception) {
+                    toast(e.message ?: "추가 실패")
+                }
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    private fun promptAddCustomFilter() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+        }
+        val nameInput = EditText(this).apply {
+            hint = "필터 이름 (선택 사항)"
+            maxLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        val urlInput = EditText(this).apply {
+            hint = "HTTPS 필터 URL\n예: https://example.com/hosts.txt"
+            maxLines = 2
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        layout.addView(nameInput)
+        layout.addView(urlInput)
+
+        AlertDialog.Builder(this).setTitle("필터 직접 추가")
+            .setMessage("HTTPS 주소여야 하며, hosts 형식 또는 줄당 도메인 1개 형식(HaGeZi 등)을 지원합니다. 최대 5개까지 추가할 수 있습니다.")
+            .setView(layout)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("추가") { _, _ ->
+                val url = urlInput.text.toString().trim()
+                val name = nameInput.text.toString().trim()
+                try {
+                    FilterRepository.addCustom(this, name, url)
+                    toast("필터를 추가했습니다. 다운로드를 시작합니다.")
+                    Thread({
+                        Maintenance.refreshFilter(applicationContext)
+                    }, "adshield-refresh").start()
+                } catch (e: Exception) {
+                    toast(e.message ?: "추가 실패")
+                }
+            }.show()
+    }
+
+    private fun showCustomFilters() {
+        val custom = FilterRepository.customFilters(this)
+        if (custom.isEmpty()) {
+            toast("추가된 사용자 필터가 없습니다.")
+            return
+        }
+        val items = custom.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("사용자 필터 (클릭하여 삭제)")
+            .setItems(items) { _, i ->
+                val filter = custom[i]
+                AlertDialog.Builder(this).setTitle("필터 삭제")
+                    .setMessage("'${filter.first}' 필터를 삭제하시겠습니까?")
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("삭제") { _, _ ->
+                        FilterRepository.removeCustom(this, filter.second)
+                        Thread({
+                            ShieldState.reload(applicationContext)
+                            runOnUiThread { refresh(); toast("필터를 삭제했습니다.") }
+                        }, "adshield-reload").start()
+                    }.show()
+            }
+            .setNegativeButton("닫기", null)
+            .show()
     }
 
     private fun action(title: String, subtitle: String, click: () -> Unit): View = LinearLayout(this).apply {

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
@@ -38,6 +39,10 @@ class DnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { stop(); return START_NOT_STICKY }
+        if (intent?.action == RESTART) {
+            session?.close(); session = null
+            ShieldState.active = false
+        }
         if (intent?.action == PAUSE || intent?.action == RESUME) {
             if (session == null) { stopSelf(); return START_NOT_STICKY }
             val duration = if (intent.action == RESUME) 0L else intent.getLongExtra("duration", 60000).coerceIn(1000, 300000)
@@ -64,15 +69,22 @@ class DnsVpnService : VpnService() {
                 .allowFamily(OsConstants.AF_INET6)
                 .setBlocking(false)
                 .setConfigureIntent(openApp())
-                .apply { if (android.os.Build.VERSION.SDK_INT >= 29) setMetered(false) }
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= 29) setMetered(false)
+                    AppExclusions.get(this@DnsVpnService).forEach { pkg ->
+                        try { addDisallowedApplication(pkg) } catch (_: PackageManager.NameNotFoundException) { }
+                    }
+                }
                 .establish() ?: error("VPN 연결 권한이 없습니다.")
-            val current = Session(tunnel, EncryptedDns { protect(it) })
+            val server = DohServer.byId(getSharedPreferences("ui", MODE_PRIVATE).getString("doh_server", null))
+            val current = Session(tunnel, EncryptedDns(server) { protect(it) })
             session = current
             ShieldState.queries.set(0)
             ShieldState.blocked.set(0)
             ShieldState.failed.set(0)
             ShieldState.pauseUntil.set(0)
             ShieldState.resumedAt.set(0)
+            ShieldState.clearRecent()
             ShieldState.active = true
             Thread({ readPackets(current) }, "adshield-tun").start()
         } catch (e: Exception) {
@@ -113,6 +125,7 @@ class DnsVpnService : VpnService() {
                 ShieldState.queries.incrementAndGet()
                 if (!ShieldState.paused() && ShieldState.rules.blocks(query.domain)) {
                     ShieldState.blocked.incrementAndGet()
+                    ShieldState.noteBlocked(query.domain)
                     write(current, query, DnsPacket.error(query, 3))
                 } else {
                     try {
@@ -190,6 +203,7 @@ class DnsVpnService : VpnService() {
         main.removeCallbacks(pauseRefresh)
         ShieldState.pauseUntil.set(0)
         ShieldState.resumedAt.set(0)
+        ShieldState.clearRecent()
         session?.close()
         session = null
         ShieldState.active = false
@@ -202,7 +216,7 @@ class DnsVpnService : VpnService() {
         if (session != null) getSystemService(NotificationManager::class.java).notify(1, notification())
     }
     override fun onDestroy() {
-        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0); ShieldState.resumedAt.set(0)
+        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0); ShieldState.resumedAt.set(0); ShieldState.clearRecent()
         session?.close(); session = null; ShieldState.active = false; super.onDestroy()
     }
 
@@ -210,5 +224,6 @@ class DnsVpnService : VpnService() {
         const val STOP = "com.jang.adshield.STOP"
         const val PAUSE = "com.jang.adshield.PAUSE"
         const val RESUME = "com.jang.adshield.RESUME"
+        const val RESTART = "com.jang.adshield.RESTART"
     }
 }

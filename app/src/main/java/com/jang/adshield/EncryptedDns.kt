@@ -11,15 +11,15 @@ import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 /** Pinned bootstrap IPs avoid resolving our resolver through its own tunnel. TLS verifies its hostname. */
-class EncryptedDns(protect: (Socket) -> Boolean) {
+class EncryptedDns(private val server: DohServer = DohServer.byId(null), protect: (Socket) -> Boolean) {
     private val callLock = Any()
     private var closed = false
     private val calls = mutableSetOf<okhttp3.Call>()
     private val client = OkHttpClient.Builder()
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                check(hostname == "cloudflare-dns.com")
-                return listOf(InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)), InetAddress.getByAddress(byteArrayOf(1, 0, 0, 1)))
+                check(hostname == server.host)
+                return server.bootstrap.map { InetAddress.getByName(it) }
             }
         })
         .socketFactory(object : SocketFactory() {
@@ -42,7 +42,7 @@ class EncryptedDns(protect: (Socket) -> Boolean) {
         .followRedirects(false).build()
 
     fun resolve(query: DnsPacket.Query): ByteArray {
-        val request = Request.Builder().url("https://cloudflare-dns.com/dns-query")
+        val request = Request.Builder().url(server.url)
             .header("Accept", "application/dns-message")
             .post(query.dns.toRequestBody("application/dns-message".toMediaType())).build()
         val call = client.newCall(request)
