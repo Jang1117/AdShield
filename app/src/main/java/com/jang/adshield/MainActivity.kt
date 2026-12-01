@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         column.addView(action("차단 목록", "추가로 차단할 도메인을 관리합니다") { editRules("blocked", "차단 목록") })
         column.addView(action("허용 목록", "차단에서 제외할 도메인을 관리합니다") { editRules("allowed", "허용 목록") })
         column.addView(action("앱별 제외", "선택한 앱은 차단하지 않고 원래 DNS를 사용합니다") { showExcludedApps() })
-        column.addView(action("최근 차단 도메인", "이번 연결에서 막은 도메인 20개 · 저장하지 않음") { showRecentBlocked() })
+        column.addView(action("최근 DNS 도메인", "차단·통과·오류 200건 · 검색·허용·차단") { startActivity(Intent(this, TrafficActivity::class.java)) })
         column.addView(action("필터 목록 관리", "기본 목록 켜기/끄기 · 추천 목록 · 사용자 목록 추가") { showFilterSources() })
         column.addView(label("자동 관리", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
         maintenanceStatus = label("", 13, muted)
@@ -182,11 +182,19 @@ class MainActivity : Activity() {
     private fun prepareVpn() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         val server = DohServer.byId(prefs.getString("doh_server", null))
-        if (!prefs.getBoolean("disclosure_doh", false)) {
+        if (!prefs.getBoolean("disclosure_dns_history_v030", false)) {
             AlertDialog.Builder(this).setTitle("DNS 필터 연결 안내")
-                .setMessage("AdShield는 로컬 VPN으로 기본 DNS 요청만 처리합니다. 광고·추적 도메인은 기기에서 차단하며, 허용된 조회는 ${server.label}로 HTTPS 암호화하여 전송합니다. 웹페이지와 HTTPS 내용을 복호화하지 않고 조회 도메인 기록을 저장하지 않습니다.\n\n보상형 광고를 위해 잠시 허용하면 선택한 시간 동안 기기 전체의 도메인 차단이 해제됩니다. DNS 암호화는 유지되며 시간이 지나면 차단이 자동 재개됩니다. 광고 시청 보상은 게임이 결정합니다.\n\n다른 VPN과 동시에 사용할 수 없습니다. 자체 보안 DNS를 쓰는 앱과 일부 광고는 차단되지 않습니다. Android VPN 설정의 ‘VPN 없는 연결 차단’은 꺼 두세요.")
+                .setMessage("""
+                    AdShield는 로컬 VPN으로 기본 DNS 요청을 처리합니다. 허용된 조회는 ${server.label}로 HTTPS 암호화하여 전송합니다. 웹페이지와 HTTPS 내용을 복호화하지 않습니다.
+
+                    최근 DNS 도메인 200건은 기본적으로 기기 메모리에만 임시 기록합니다. 파일이나 서버에 보관하지 않으며 VPN 종료·재연결 때 삭제됩니다. 기록 화면에서 끄거나 지울 수 있습니다. 직접 추가한 허용·차단 도메인은 앱 설정에 저장됩니다.
+
+                    앱별 제외에 등록한 앱은 VPN과 암호화 DNS를 우회합니다. 잠시 허용은 기기 전체에 적용되고 시간이 지나면 차단합니다. 보상 지급은 게임이 결정합니다.
+
+                    다른 VPN과 동시에 사용할 수 없습니다. 앱 자체 보안 DNS와 일부 광고는 우회할 수 있습니다. Android의 ‘VPN 없는 연결 차단’은 꺼 두세요.
+                """.trimIndent())
                 .setNegativeButton("취소", null).setPositiveButton("계속") { _, _ ->
-                    prefs.edit().putBoolean("disclosure_doh", true).apply(); requestConnection()
+                    prefs.edit().putBoolean("disclosure_dns_history_v030", true).apply(); requestConnection()
                 }.show()
         } else requestConnection()
     }
@@ -308,9 +316,16 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 try {
-                    val parsed = DomainRules.parse(input.text.toString())
-                    prefs.edit().putString(key, parsed.joinToString("\n")).apply()
-                    ShieldState.reload(this); refresh(); dialog.dismiss()
+                    val content = input.text.toString()
+                    DomainRules.parse(content)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                    Thread({
+                        val outcome = runCatching { UserRules.replace(applicationContext, key, content) }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) outcome.fold(onSuccess = { refresh(); dialog.dismiss() },
+                                onFailure = { input.error = it.localizedMessage; dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true })
+                        }
+                    }, "adshield-rules-save").start()
                 } catch (e: IllegalArgumentException) { input.error = e.message }
             }
         }
@@ -321,7 +336,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         val server = DohServer.byId(prefs.getString("doh_server", null))
         AlertDialog.Builder(this).setTitle("AdShield ${BuildConfig.VERSION_NAME}")
-            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 유튜브 광고 자동 건너뛰기를 켜면 접근성 서비스를 통해 유튜브 앱 화면에서 건너뛰기 버튼만 확인해 대신 누르며, 화면 내용을 저장하거나 전송하지 않습니다. (영상 내 스폰서 협찬 구간이나 피드 광고 카드는 지원하지 않습니다)\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 조회 도메인 기록과 웹 콘텐츠를 저장하지 않습니다. 단, 이번 연결 중 최근 차단 20개는 메모리에만 임시 보관하여 표시하며 연결 종료 시 완전히 삭제됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
+            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 유튜브 광고 자동 건너뛰기를 켜면 접근성 서비스를 통해 유튜브 앱 화면에서 건너뛰기 버튼만 확인해 대신 누르며, 화면 내용을 저장하거나 전송하지 않습니다. (영상 내 스폰서 협찬 구간이나 피드 광고 카드는 지원하지 않습니다)\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 웹 콘텐츠는 저장하지 않습니다. 최근 DNS 도메인 200건은 기기 메모리에만 임시 보관하고 VPN 종료·재연결 시 삭제합니다. 기록 화면에서 끄거나 지울 수 있습니다. 기록을 끄는 설정과 직접 추가한 허용·차단 규칙은 기기에 저장됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
             .setNeutralButton("오픈소스", { _, _ ->
                 val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
                 AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setMessage(text).setPositiveButton("확인", null).show()
@@ -368,52 +383,11 @@ class MainActivity : Activity() {
     }
 
     private fun showExcludedApps() {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        if (apps.isEmpty()) {
-            toast("실행 가능한 앱을 찾을 수 없습니다.")
-            return
+        AppExclusionsDialog.show(this) {
+            restartIfActive()
+            refresh()
+            toast("제외 설정을 저장했습니다. 실행 중인 게임은 다시 실행해 주세요.")
         }
-        val selected = AppExclusions.get(this).toMutableSet()
-        val checked = BooleanArray(apps.size) { apps[it].first in selected }
-        AlertDialog.Builder(this).setTitle("차단에서 제외할 앱")
-            .setMessage("선택한 앱은 광고 차단과 암호화 DNS를 거치지 않고 원래 DNS를 사용합니다. 게임 전용으로 권장합니다.")
-            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, i, on ->
-                if (on) selected += apps[i].first else selected -= apps[i].first
-            }
-            .setNegativeButton("취소", null)
-            .setPositiveButton("저장") { _, _ ->
-                AppExclusions.set(this, selected)
-                restartIfActive()
-                toast("제외 앱 목록을 저장했습니다.")
-            }
-            .show()
-    }
-
-    private fun showRecentBlocked() {
-        val items = ShieldState.recentBlocked()
-        if (items.isEmpty()) {
-            toast("이번 연결에서 차단한 도메인이 아직 없습니다.")
-            return
-        }
-        AlertDialog.Builder(this).setTitle("최근 차단한 도메인")
-            .setItems(items.toTypedArray()) { _, i -> confirmAllow(items[i]) }
-            .setNegativeButton("닫기", null)
-            .show()
-    }
-
-    private fun confirmAllow(domain: String) {
-        AlertDialog.Builder(this).setTitle("허용 목록에 추가")
-            .setMessage("$domain 과 하위 도메인을 허용합니다. 광고·추적 도메인이면 광고가 다시 나올 수 있습니다.")
-            .setNegativeButton("취소", null)
-            .setPositiveButton("허용") { _, _ ->
-                Thread({
-                    ShieldState.allow(applicationContext, domain)
-                    runOnUiThread { refresh(); toast("허용 목록에 추가했습니다.") }
-                }, "adshield-allow").start()
-            }.show()
     }
 
     private fun showDnsServers() {

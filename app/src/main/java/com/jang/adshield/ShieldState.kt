@@ -13,27 +13,14 @@ object ShieldState {
     val failed = AtomicLong()
     val pauseUntil = AtomicLong()
     val resumedAt = AtomicLong()
-    private val recent = java.util.concurrent.ConcurrentLinkedDeque<String>()
+    val queryLog = DnsQueryLog()
 
     fun paused(now: Long = SystemClock.elapsedRealtime()) = pauseUntil.get() > now
     fun remainingSeconds() = ((pauseUntil.get() - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000
     fun recentlyResumed(now: Long = SystemClock.elapsedRealtime()) = resumedAt.get() != 0L && now - resumedAt.get() < 300_000
 
-    fun noteBlocked(domain: String) {
-        recent.remove(domain)
-        recent.addFirst(domain)
-        while (recent.size > 20) recent.pollLast()
-    }
-    fun recentBlocked(): List<String> = recent.toList()
-    fun clearRecent() = recent.clear()
-
-    @Synchronized fun allow(context: Context, domain: String) {
-        val host = DomainRules.normalize(domain) ?: return
-        val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)
-        val lines = prefs.getString("allowed", "")!!.lineSequence().map(String::trim).filter { it.isNotEmpty() }.toMutableList()
-        if (host !in lines) lines += host
-        prefs.edit().putString("allowed", lines.joinToString("\n")).apply()
-        reload(context)
+    fun configureLogging(context: Context) {
+        queryLog.setEnabled(context.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("traffic_logging", true))
     }
 
     @Synchronized fun reload(context: Context) {

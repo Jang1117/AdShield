@@ -16,6 +16,45 @@ class IntegrationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    @Test fun exclusionSettingsExcludeOwnPackageAndReturnIndependentSnapshots() {
+        val original = AppExclusions.get(context)
+        try {
+            AppExclusions.set(context, setOf(context.packageName, "com.android.chrome"))
+            val snapshot = AppExclusions.get(context)
+            assertEquals(setOf("com.android.chrome"), snapshot)
+            AppExclusions.set(context, setOf("com.example.game"))
+            assertEquals(setOf("com.android.chrome"), snapshot)
+            assertEquals(setOf("com.example.game"), AppExclusions.get(context))
+        } finally { AppExclusions.set(context, original) }
+    }
+
+    @Test fun quickDomainActionsPersistAndReverseExactConflictingRules() {
+        val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)
+        val allowed = prefs.getString("allowed", "")!!
+        val blocked = prefs.getString("blocked", "")!!
+        val host = "ads.v030-test.invalid"
+        try {
+            UserRules.replace(context, "allowed", "")
+            UserRules.replace(context, "blocked", "")
+            UserRules.apply(context, host, UserRules.Action.BLOCK)
+            assertTrue(ShieldState.rules.blocks(host))
+            UserRules.apply(context, host, UserRules.Action.ALLOW)
+            assertFalse(ShieldState.rules.blocks(host))
+            assertFalse(DomainRules.parse(prefs.getString("blocked", "")!!).contains(host))
+            ShieldState.reload(context)
+            assertFalse(ShieldState.rules.blocks(host))
+            UserRules.apply(context, host, UserRules.Action.BLOCK)
+            assertTrue(ShieldState.rules.blocks(host))
+            assertFalse(DomainRules.parse(prefs.getString("allowed", "")!!).contains(host))
+            UserRules.apply(context, host, UserRules.Action.REMOVE)
+            assertFalse(DomainRules.parse(prefs.getString("blocked", "")!!).contains(host))
+            assertThrows(IllegalArgumentException::class.java) { UserRules.apply(context, "_srv.example.com", UserRules.Action.ALLOW) }
+        } finally {
+            UserRules.replace(context, "allowed", allowed)
+            UserRules.replace(context, "blocked", blocked)
+        }
+    }
+
     @Test fun encryptedDnsAndPauseExpiry() {
         assertNull("Approve Android VPN permission once before running", VpnService.prepare(context))
         context.startForegroundService(Intent(context, DnsVpnService::class.java))

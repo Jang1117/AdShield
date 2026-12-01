@@ -6,7 +6,7 @@ import androidx.work.*
 import java.util.concurrent.TimeUnit
 
 class ShieldApp : Application() {
-    override fun onCreate() { super.onCreate(); Maintenance.schedule(this) }
+    override fun onCreate() { super.onCreate(); ShieldState.configureLogging(this); Maintenance.schedule(this) }
 }
 
 object Maintenance {

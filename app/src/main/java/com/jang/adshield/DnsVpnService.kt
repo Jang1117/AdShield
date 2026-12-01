@@ -39,7 +39,11 @@ class DnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { stop(); return START_NOT_STICKY }
+        val restarting = intent?.action == RESTART
+        val preservedPause = if (restarting) ShieldState.pauseUntil.get() else 0L
+        val preservedResume = if (restarting) ShieldState.resumedAt.get() else 0L
         if (intent?.action == RESTART) {
+            main.removeCallbacks(pauseRefresh)
             session?.close(); session = null
             ShieldState.active = false
         }
@@ -77,15 +81,16 @@ class DnsVpnService : VpnService() {
                 }
                 .establish() ?: error("VPN 연결 권한이 없습니다.")
             val server = DohServer.byId(getSharedPreferences("ui", MODE_PRIVATE).getString("doh_server", null))
-            val current = Session(tunnel, EncryptedDns(server) { protect(it) })
+            val current = Session(tunnel, EncryptedDns(server) { protect(it) }, ShieldState.queryLog.startSession())
             session = current
             ShieldState.queries.set(0)
             ShieldState.blocked.set(0)
             ShieldState.failed.set(0)
-            ShieldState.pauseUntil.set(0)
-            ShieldState.resumedAt.set(0)
-            ShieldState.clearRecent()
+            ShieldState.pauseUntil.set(if (preservedPause > SystemClock.elapsedRealtime()) preservedPause else 0)
+            ShieldState.resumedAt.set(preservedResume)
             ShieldState.active = true
+            if (ShieldState.paused()) main.postDelayed(pauseRefresh, 1000)
+            updateNotification()
             Thread({ readPackets(current) }, "adshield-tun").start()
         } catch (e: Exception) {
             ShieldState.error = "연결할 수 없습니다: ${e.localizedMessage}"
@@ -94,7 +99,7 @@ class DnsVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private class Session(val tunnel: ParcelFileDescriptor, val dns: EncryptedDns) : Closeable {
+    private class Session(val tunnel: ParcelFileDescriptor, val dns: EncryptedDns, val logSession: Long) : Closeable {
         val alive = AtomicBoolean(true)
         val input = FileInputStream(tunnel.fileDescriptor)
         val output = FileOutputStream(tunnel.fileDescriptor)
@@ -102,6 +107,7 @@ class DnsVpnService : VpnService() {
         val writeLock = Any()
         override fun close() {
             if (!alive.getAndSet(false)) return
+            ShieldState.queryLog.endSession(logSession)
             pool.shutdownNow()
             dns.close()
             synchronized(writeLock) { runCatching { tunnel.close() } }
@@ -122,26 +128,43 @@ class DnsVpnService : VpnService() {
                 val count = current.input.read(buffer)
                 if (count <= 0) continue
                 val query = DnsPacket.parse(buffer.copyOf(count)) ?: continue
+                val ticket = ShieldState.queryLog.ticket(current.logSession)
+                val received = System.currentTimeMillis()
+                val started = SystemClock.elapsedRealtime()
+                val type = ((query.dns[query.questionEnd - 4].toInt() and 255) shl 8) or
+                    (query.dns[query.questionEnd - 3].toInt() and 255)
+                val paused = ShieldState.paused()
                 ShieldState.queries.incrementAndGet()
-                if (!ShieldState.paused() && ShieldState.rules.blocks(query.domain)) {
+                fun record(decision: DnsQueryLog.Decision, answer: ByteArray) {
+                    ShieldState.queryLog.record(ticket, query.domain, decision, received,
+                        SystemClock.elapsedRealtime() - started, type, answer[3].toInt() and 15)
+                }
+                if (!paused && ShieldState.rules.blocks(query.domain)) {
                     ShieldState.blocked.incrementAndGet()
-                    ShieldState.noteBlocked(query.domain)
-                    write(current, query, DnsPacket.error(query, 3))
+                    val answer = DnsPacket.error(query, 3)
+                    if (write(current, query, answer)) record(DnsQueryLog.Decision.BLOCKED, answer)
                 } else {
                     try {
                         current.pool.execute {
                             if (current.alive.get()) {
                                 val answer = try { current.dns.resolve(query) } catch (e: Exception) {
                                     if (current.alive.get()) android.util.Log.w("AdShield", "암호화 DNS 조회 실패: ${e.javaClass.simpleName}: ${e.message}")
-                                    if (current.alive.get()) ShieldState.failed.incrementAndGet()
                                     DnsPacket.error(query, 2)
                                 }
-                                write(current, query, if (ShieldState.paused()) DnsPacket.capTtl(answer, 5) else answer)
+                                val failed = (answer[3].toInt() and 15) == 2
+                                if (failed && current.alive.get()) ShieldState.failed.incrementAndGet()
+                                val reply = if (paused || ShieldState.paused()) DnsPacket.capTtl(answer, 5) else answer
+                                if (write(current, query, reply)) record(when {
+                                    failed -> DnsQueryLog.Decision.ERROR
+                                    paused -> DnsQueryLog.Decision.PAUSED
+                                    else -> DnsQueryLog.Decision.ALLOWED
+                                }, reply)
                             }
                         }
                     } catch (_: RejectedExecutionException) {
                         ShieldState.failed.incrementAndGet()
-                        write(current, query, DnsPacket.error(query, 2))
+                        val answer = DnsPacket.error(query, 2)
+                        if (write(current, query, answer)) record(DnsQueryLog.Decision.ERROR, answer)
                     }
                 }
             }
@@ -155,10 +178,10 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun write(current: Session, query: DnsPacket.Query, answer: ByteArray) {
+    private fun write(current: Session, query: DnsPacket.Query, answer: ByteArray): Boolean {
         synchronized(current.writeLock) {
-            if (!current.alive.get()) return
-            try { current.output.write(DnsPacket.reply(query, answer)) }
+            if (!current.alive.get()) return false
+            try { current.output.write(DnsPacket.reply(query, answer)); return true }
             catch (e: Exception) {
                 main.post {
                     if (session === current) {
@@ -166,6 +189,7 @@ class DnsVpnService : VpnService() {
                         stop()
                     }
                 }
+                return false
             }
         }
     }
@@ -203,7 +227,6 @@ class DnsVpnService : VpnService() {
         main.removeCallbacks(pauseRefresh)
         ShieldState.pauseUntil.set(0)
         ShieldState.resumedAt.set(0)
-        ShieldState.clearRecent()
         session?.close()
         session = null
         ShieldState.active = false
@@ -216,7 +239,7 @@ class DnsVpnService : VpnService() {
         if (session != null) getSystemService(NotificationManager::class.java).notify(1, notification())
     }
     override fun onDestroy() {
-        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0); ShieldState.resumedAt.set(0); ShieldState.clearRecent()
+        main.removeCallbacks(pauseRefresh); ShieldState.pauseUntil.set(0); ShieldState.resumedAt.set(0)
         session?.close(); session = null; ShieldState.active = false; super.onDestroy()
     }
 

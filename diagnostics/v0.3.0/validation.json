@@ -1,0 +1,42 @@
+{
+  "version": "0.3.0",
+  "versionCode": 10,
+  "unitTests": {
+    "tests": 45,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "builds": [
+    "debug",
+    "release",
+    "androidTest"
+  ],
+  "lintErrors": 0,
+  "deviceTestsExecuted": false,
+  "perAppVpnRoutingVerifiedOnDevice": false,
+  "androidUiVerifiedOnDevice": false,
+  "queryHistory": {
+    "capacity": 200,
+    "storage": "process memory only",
+    "persistedSetting": "enabled boolean only",
+    "clearedOn": [
+      "disable",
+      "clear",
+      "VPN stop",
+      "VPN reconnect"
+    ],
+    "lateResponses": "rejected by session and revision tokens"
+  },
+  "exclusions": {
+    "discovery": "launcher activities plus saved entries",
+    "newPermissions": [],
+    "search": "label and package name",
+    "changesApplied": "VPN reconnect; active pause deadline preserved"
+  },
+  "retainedSettings": [
+    "excluded package IDs",
+    "explicit user allow/block rules"
+  ],
+  "validationLimit": "Prior device-install approval rejection was not retried; Android integration tests compiled only."
+}
