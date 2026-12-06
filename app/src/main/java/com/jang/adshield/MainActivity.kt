@@ -166,10 +166,10 @@ class MainActivity : Activity() {
             appliedLook = look
             card.background = shape(cardColor, 24)
             stateTag.text = tag; stateTag.setTextColor(accent)
-            toggle.setTextColor(if (active) Color.WHITE else ink)
-            toggle.background = shape(if (active) Color.argb(46, 255, 255, 255) else mint, 16)
+            toggle.setTextColor(ink)
+            toggle.background = shape(accent, 16)
             pauseButton.setTextColor(accent)
-            pauseButton.background = shape(Color.argb(30, 255, 255, 255), 16)
+            pauseButton.background = shape(Color.argb(0x3A, Color.red(accent), Color.green(accent), Color.blue(accent)), 16)
         }
         status.text = if (paused) "광고 잠시 허용 중" else if (active) "DNS 필터 실행 중" else "차단이 꺼져 있습니다"
         description.text = ShieldState.error ?: if (paused) {
