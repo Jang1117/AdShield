@@ -13,7 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.EditText
@@ -31,6 +33,10 @@ class MainActivity : Activity() {
     private val mint = Color.rgb(145, 231, 196)
     private val muted = Color.rgb(164, 184, 191)
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var card: LinearLayout
+    private lateinit var stateTag: TextView
+    private var appliedLook = -1
+    private lateinit var updateBanner: TextView
     private lateinit var status: TextView
     private lateinit var description: TextView
     private lateinit var notice: TextView
@@ -68,18 +74,24 @@ class MainActivity : Activity() {
         }
         scroll.addView(column)
         setContentView(scroll)
-        column.addView(label("AdShield", 28, Color.WHITE, true))
-        column.addView(label("내 기기에서 시작하는 광고 차단", 14, muted).apply { setPadding(0, dp(6), 0, dp(28)) })
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label("AdShield", 28, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label("설정", 15, mint, true).apply {
+            setPadding(dp(16), dp(10), dp(4), dp(10)); isClickable = true; isFocusable = true
+            setOnClickListener { showSettings() }
+        })
+        column.addView(header)
+        column.addView(label("내 기기에서 시작하는 광고 차단", 14, muted).apply { setPadding(0, dp(2), 0, dp(22)) })
 
-        val card = LinearLayout(this).apply {
+        card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(26), dp(24), dp(26))
-            background = shape(Color.rgb(29, 46, 53), 24)
+            setPadding(dp(24), dp(24), dp(24), dp(24))
         }
-        card.addView(label("◈   DNS PROTECTION", 12, mint, true))
-        status = label("차단이 꺼져 있습니다", 26, Color.WHITE, true).apply { setPadding(0, dp(20), 0, dp(10)) }
+        stateTag = label("", 13, mint, true)
+        card.addView(stateTag)
+        status = label("차단이 꺼져 있습니다", 26, Color.WHITE, true).apply { setPadding(0, dp(14), 0, dp(8)) }
         card.addView(status)
-        description = label("", 14, muted)
+        description = label("", 14, Color.argb(200, 255, 255, 255))
         card.addView(description)
         notice = label("", 13, Color.rgb(255, 196, 107)).apply {
             setPadding(0, dp(14), 0, 0); visibility = View.GONE
@@ -90,57 +102,44 @@ class MainActivity : Activity() {
         }
         card.addView(notice)
         toggle = Button(this).apply {
-            isAllCaps = false; textSize = 17f; setTextColor(ink); background = shape(mint, 16)
+            isAllCaps = false; textSize = 17f
             setOnClickListener {
                 if (ShieldState.active) startService(Intent(this@MainActivity, DnsVpnService::class.java).setAction(DnsVpnService.STOP))
                 else prepareVpn()
                 refresh()
             }
         }
-        card.addView(toggle, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(24) })
+        card.addView(toggle, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(22) })
         pauseButton = Button(this).apply {
-            isAllCaps = false; textSize = 15f; setTextColor(mint); background = shape(Color.rgb(39, 62, 68), 16)
+            isAllCaps = false; textSize = 14f
             setOnClickListener {
                 if (ShieldState.paused()) {
                     startService(Intent(this@MainActivity, DnsVpnService::class.java).setAction(DnsVpnService.RESUME))
                 } else showPauseOptions()
             }
         }
-        card.addView(pauseButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
+        card.addView(pauseButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
         column.addView(card)
 
-        column.addView(label("이번 실행", 15, muted, true).apply { setPadding(0, dp(28), 0, dp(12)) })
-        stats = label("", 21, Color.WHITE, true).apply { setLineSpacing(dp(7).toFloat(), 1f) }
-        column.addView(stats)
-        rulesCount = label("", 13, muted).apply { setPadding(0, dp(10), 0, dp(24)) }
-        column.addView(rulesCount)
+        updateBanner = label("", 14, ink, true).apply {
+            background = shape(mint, 14); setPadding(dp(16), dp(12), dp(16), dp(12)); visibility = View.GONE
+            setOnClickListener { showUpdates() }
+        }
+        column.addView(updateBanner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
 
-        column.addView(label("내 필터", 20, Color.WHITE, true))
-        column.addView(action("차단 목록", "추가로 차단할 도메인을 관리합니다") { editRules("blocked", "차단 목록") })
-        column.addView(action("허용 목록", "차단에서 제외할 도메인을 관리합니다") { editRules("allowed", "허용 목록") })
-        column.addView(action("앱별 제외", "선택한 앱은 차단하지 않고 원래 DNS를 사용합니다") { showExcludedApps() })
-        column.addView(action("최근 DNS 도메인", "차단·통과·오류 200건 · 검색·허용·차단") { startActivity(Intent(this, TrafficActivity::class.java)) })
-        column.addView(action("필터 목록 관리", "기본 목록 켜기/끄기 · 추천 목록 · 사용자 목록 추가") { showFilterSources() })
-        column.addView(label("자동 관리", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
-        maintenanceStatus = label("", 13, muted)
-        column.addView(maintenanceStatus)
-        column.addView(action("필터 지금 갱신", "StevenBlack + 한국 사이트용 YousList · 매일 갱신") {
-            Maintenance.refreshFilter(this); toast("필터 갱신을 요청했습니다.")
+        stats = label("", 15, Color.WHITE, true).apply { setPadding(dp(4), dp(22), 0, dp(10)) }
+        column.addView(stats)
+        column.addView(action("최근 DNS 기록", "차단·통과 기록 보기") { startActivity(Intent(this, TrafficActivity::class.java)) })
+        column.addView(action("내 규칙", "직접 차단·허용할 도메인 관리") {
+            AlertDialog.Builder(this).setTitle("내 규칙")
+                .setItems(arrayOf("차단 목록", "허용 목록")) { _, i ->
+                    if (i == 0) editRules("blocked", "차단 목록") else editRules("allowed", "허용 목록")
+                }.setNegativeButton("닫기", null).show()
         })
-        column.addView(settingSwitch("필터 자동 갱신", "auto_filter"))
-        column.addView(action("DNS 서버", "허용된 조회를 보낼 암호화 DNS 서버") { showDnsServers() })
-        column.addView(settingSwitch("DNS 서버 장애 시 다른 서버로 자동 전환", "doh_failover") { restartIfActive() })
-        column.addView(settingSwitch("CNAME 위장 추적기 차단", "cname_block"))
-        updateStatus = label("", 14, mint).apply { setPadding(0, dp(20), 0, dp(8)) }
-        column.addView(updateStatus)
-        column.addView(action("앱 업데이트", "GitHub 릴리스 확인 · 다운로드 · 설치") { showUpdates() })
-        column.addView(settingSwitch("새 버전 자동 확인", "auto_updates"))
-        column.addView(settingSwitch("무제한 네트워크에서 자동 다운로드", "auto_download"))
-        column.addView(settingSwitch("검토용 사전 릴리스 포함", "include_prerelease", false) { if (it) Maintenance.checkUpdates(this) })
-        column.addView(label("유튜브", 20, Color.WHITE, true).apply { setPadding(0, dp(28), 0, dp(8)) })
-        column.addView(action("유튜브 광고 자동 건너뛰기", "건너뛰기 버튼이 뜨는 광고 자동 클릭 · 접근성 권한 필요") { showSkipSetup() })
-        column.addView(action("작동 방식과 한계", "연결·개인정보·지원 범위 안내") { showInfo() })
-        column.addView(label("DNS over HTTPS · ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(0, dp(28), 0, 0) })
+        column.addView(action("앱별 제외", "선택한 앱은 차단하지 않습니다") { showExcludedApps() })
+        rulesCount = label("", 13, muted)
+        maintenanceStatus = label("", 13, muted)
+        updateStatus = label("", 14, mint)
         if (intent.getBooleanExtra("show_updates", false)) handler.post { showUpdates() }
     }
 
@@ -156,6 +155,22 @@ class MainActivity : Activity() {
         val active = ShieldState.active
         val paused = active && ShieldState.paused()
         val recentlyResumed = active && ShieldState.recentlyResumed()
+        val (cardColor, accent, tag) = when {
+            paused -> Triple(Color.rgb(72, 56, 22), Color.rgb(255, 196, 107), "●  일시 허용 중")
+            active -> Triple(Color.rgb(18, 70, 54), mint, "●  보호 중")
+            else -> Triple(Color.rgb(66, 32, 40), Color.rgb(255, 139, 150), "●  꺼짐")
+        }
+        // 매초 호출되므로 상태가 바뀔 때만 색을 다시 칠한다(불필요한 다시 그리기는 접근성 이벤트를 계속 만든다).
+        val look = if (paused) 1 else if (active) 2 else 0
+        if (look != appliedLook) {
+            appliedLook = look
+            card.background = shape(cardColor, 24)
+            stateTag.text = tag; stateTag.setTextColor(accent)
+            toggle.setTextColor(if (active) Color.WHITE else ink)
+            toggle.background = shape(if (active) Color.argb(46, 255, 255, 255) else mint, 16)
+            pauseButton.setTextColor(accent)
+            pauseButton.background = shape(Color.argb(30, 255, 255, 255), 16)
+        }
         status.text = if (paused) "광고 잠시 허용 중" else if (active) "DNS 필터 실행 중" else "차단이 꺼져 있습니다"
         description.text = ShieldState.error ?: if (paused) {
             "${ShieldState.remainingSeconds()}초 후 자동으로 차단합니다.\nDNS 암호화는 유지됩니다."
@@ -174,7 +189,7 @@ class MainActivity : Activity() {
         pauseButton.alpha = if (active) 1f else 0.5f
         pauseButton.text = if (paused) "지금 차단 재개" else "보상형 광고 · 잠시 허용"
         toggle.text = if (active) "차단 끄기" else "차단 켜기"
-        stats.text = getString(R.string.stats, ShieldState.blocked.get(), ShieldState.queries.get())
+        stats.text = "이번 실행  차단 ${ShieldState.blocked.get()}건 / DNS ${ShieldState.queries.get()}건"
         rulesCount.text = getString(R.string.rules_count, ShieldState.rules.size, ShieldState.failed.get())
         val maintenance = getSharedPreferences("maintenance", MODE_PRIVATE)
         val sources = FilterRepository.sources(this)
@@ -188,6 +203,8 @@ class MainActivity : Activity() {
                 (maintenance.getString("filter_error", null)?.let { "\n갱신 실패: $it · 실패한 출처는 이전 목록 유지" } ?: "")
         }
         val available = AppUpdates.available(this)
+        updateBanner.visibility = if (available != null && !AppUpdates.busy) View.VISIBLE else View.GONE
+        updateBanner.text = "새 버전 ${available?.name ?: ""} 사용 가능 · 눌러서 업데이트"
         updateStatus.text = when {
             AppUpdates.busy -> "업데이트를 확인하거나 내려받고 있습니다…"
             available != null -> "새 버전 ${available.name}" + if (AppUpdates.ready(this)) " · 설치 준비 완료" else " · 다운로드 가능"
@@ -354,7 +371,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         val server = DohServer.byId(prefs.getString("doh_server", null))
         AlertDialog.Builder(this).setTitle("AdShield ${BuildConfig.VERSION_NAME}")
-            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며 제공자마다 정책이 다를 수 있습니다.\n• 유튜브 광고 자동 건너뛰기를 켜면 접근성 서비스를 통해 유튜브 앱 화면에서 건너뛰기 버튼만 확인해 대신 누르며, 화면 내용을 저장하거나 전송하지 않습니다. (영상 내 스폰서 협찬 구간이나 피드 광고 카드는 지원하지 않습니다)\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 웹 콘텐츠는 저장하지 않습니다. 최근 DNS 도메인 200건은 기기 메모리에만 임시 보관하고 VPN 종료·재연결 시 삭제합니다. 기록 화면에서 끄거나 지울 수 있습니다. 기록을 끄는 설정과 직접 추가한 허용·차단 규칙은 기기에 저장됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
+            .setMessage("기본 DNS를 통한 광고·추적 도메인 조회를 기기에서 차단합니다.\n\n• 허용된 조회는 암호화 DNS(${server.label})로 HTTPS 전송합니다. 실패해도 평문 DNS로 전환하지 않으며(자동 전환을 켜면 다른 암호화 DNS 서버로 전환) 제공자마다 정책이 다를 수 있습니다.\n• 유튜브 광고 자동 건너뛰기를 켜면 접근성 서비스를 통해 유튜브 앱 화면에서 건너뛰기 버튼만 확인해 대신 누르며, 화면 내용을 저장하거나 전송하지 않습니다. (영상 내 스폰서 협찬 구간이나 피드 광고 카드는 지원하지 않습니다)\n• 보상형 광고를 위한 잠시 허용은 기기 전체에 적용됩니다. DNS 암호화는 유지되고 시간이 지나면 자동으로 차단합니다. 시청 보상을 보장하지는 않습니다. (AdGuard DNS 사용 시 서버 차단으로 인해 허용되지 않을 수 있습니다)\n• 필터는 StevenBlack + YousList 및 사용자/추천 필터를 HTTPS로 내려받습니다. 오류가 있으면 이전 목록을 유지합니다. 사용자 허용 목록이 우선합니다.\n• 특정 앱을 '앱별 제외'에 등록하면 해당 앱은 원래 DNS를 사용해 우회합니다.\n• 필터·업데이트 주기는 Android 절전 정책에 따라 늦어질 수 있습니다.\n• 웹 콘텐츠는 저장하지 않습니다. 최근 DNS 도메인 200건은 기기 메모리에만 임시 보관하고 VPN 종료·재연결 시 삭제합니다. 기록 화면에서 끄거나 지울 수 있습니다. 기록을 끄는 설정과 직접 추가한 허용·차단 규칙은 기기에 저장됩니다.\n• 앱 자체 보안 DNS, 직접 IP 통신, 캐시된 주소는 우회할 수 있습니다.\n• 같은 도메인의 광고 구분, 광고 자리 숨김, 클라이언트 TCP DNS는 아직 지원하지 않습니다.\n• 다른 VPN과 동시 사용, 항상 연결, ‘VPN 없는 연결 차단’은 지원하지 않습니다. IP를 숨기거나 일반 트래픽을 암호화하는 VPN은 아닙니다.\n• 앱 교체 시 VPN이 중단될 수 있어 업데이트 후 다시 연결해야 합니다.\n\n필터 출처·라이선스: github.com/StevenBlack/hosts / github.com/yous/YousList (MIT, CC BY 4.0 및 원본 소스별 라이선스)\n네트워크 라이브러리: OkHttp (Apache-2.0), AndroidX (Apache-2.0)")
             .setNeutralButton("오픈소스", { _, _ ->
                 val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
                 AlertDialog.Builder(this).setTitle("오픈소스 라이선스").setMessage(text).setPositiveButton("확인", null).show()
@@ -558,13 +575,54 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showSettings() {
+        val server = DohServer.byId(getSharedPreferences("ui", MODE_PRIVATE).getString("doh_server", null))
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(2), dp(20), dp(6)) }
+        fun section(title: String) = content.addView(label(title, 13, mint, true).apply { setPadding(0, dp(16), 0, dp(2)) })
+        fun detach(view: View) = (view.parent as? ViewGroup)?.removeView(view)
+        section("DNS")
+        content.addView(row("DNS 서버", server.label.substringBefore(" (")) { showDnsServers() })
+        content.addView(settingSwitch("장애 시 다른 서버로 자동 전환", "doh_failover") { restartIfActive() })
+        content.addView(settingSwitch("CNAME 위장 추적기 차단", "cname_block"))
+        section("필터")
+        detach(rulesCount); content.addView(rulesCount.apply { setPadding(0, dp(2), 0, 0) })
+        detach(maintenanceStatus); content.addView(maintenanceStatus.apply { setPadding(0, dp(2), 0, dp(4)) })
+        content.addView(row("필터 목록 관리", "") { showFilterSources() })
+        content.addView(row("필터 지금 갱신", "") { Maintenance.refreshFilter(this); toast("필터 갱신을 요청했습니다.") })
+        content.addView(settingSwitch("필터 자동 갱신", "auto_filter"))
+        section("앱 업데이트")
+        detach(updateStatus); content.addView(updateStatus.apply { setPadding(0, dp(2), 0, dp(4)) })
+        content.addView(row("업데이트 확인·설치", "") { showUpdates() })
+        content.addView(settingSwitch("새 버전 자동 확인", "auto_updates"))
+        content.addView(settingSwitch("무제한 네트워크에서 자동 다운로드", "auto_download"))
+        content.addView(settingSwitch("검토용 사전 릴리스 포함", "include_prerelease", false) { if (it) Maintenance.checkUpdates(this) })
+        section("기타")
+        content.addView(row("유튜브 광고 자동 건너뛰기", "") { showSkipSetup() })
+        content.addView(row("작동 방식과 한계", "") { showInfo() })
+        content.addView(label("DNS over HTTPS · ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(0, dp(16), 0, dp(4)) })
+        refresh()
+        AlertDialog.Builder(this).setTitle("설정")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("닫기", null).show()
+    }
+
+    /** 설정 안의 한 줄 항목: 왼쪽 제목, 오른쪽 현재 값과 화살표. */
+    private fun row(title: String, value: String, click: () -> Unit): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(14), 0, dp(14))
+        addView(label(title, 15, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+        if (value.isNotEmpty()) addView(label(value, 14, muted).apply { setPadding(0, 0, dp(8), 0) })
+        addView(label("›", 18, muted))
+        isFocusable = true; isClickable = true; setOnClickListener { click() }
+    }
+
     private fun action(title: String, subtitle: String, click: () -> Unit): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(18), dp(18), dp(18))
-        background = shape(Color.rgb(24, 38, 46), 16)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
-        addView(label("$title  ›", 17, Color.WHITE, true))
-        addView(label(subtitle, 13, muted).apply { setPadding(0, dp(5), 0, 0) })
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = shape(Color.rgb(24, 38, 46), 14)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        addView(label("$title  ›", 16, Color.WHITE, true))
+        addView(label(subtitle, 12, muted).apply { setPadding(0, dp(3), 0, 0) })
         isFocusable = true; isClickable = true; setOnClickListener { click() }
     }
 

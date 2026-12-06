@@ -22,8 +22,15 @@ def adb(*args, timeout=25, check=True):
 
 
 def ui():
-    adb("shell", "uiautomator", "dump", "/data/local/tmp/adshield-ui.xml")
-    raw = adb("shell", "cat", "/data/local/tmp/adshield-ui.xml")
+    # 화면이 바뀌는 중에는 dump가 실패하고 이전 파일이 남으므로 지운 뒤 다시 시도한다.
+    raw = b""
+    for _ in range(6):
+        adb("shell", "rm", "-f", "/data/local/tmp/adshield-ui.xml", check=False)
+        adb("shell", "uiautomator", "dump", "/data/local/tmp/adshield-ui.xml", check=False)
+        raw = adb("shell", "cat", "/data/local/tmp/adshield-ui.xml", check=False)
+        if raw.strip().endswith(b"</hierarchy>"):
+            break
+        time.sleep(1.5)
     (REPORTS / "last-ui.xml").write_bytes(raw)
     return ET.fromstring(raw)
 
@@ -68,12 +75,16 @@ def dns(domain, expected):
 
 
 def edit(title, domain):
+    click("내 규칙")
     click(title)
+    time.sleep(2)
     tree = ui()
     editbox = next(n for n in tree.iter("node") if n.get("class") == "android.widget.EditText")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", editbox.get("bounds")))
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    time.sleep(1.5)
     adb("shell", "input", "text", domain)
+    time.sleep(1)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     click("저장")
 
@@ -88,7 +99,7 @@ def main():
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
         adb("shell", "am", "start", "-n", "com.jang.adshield/.MainActivity")
-        time.sleep(1)
+        time.sleep(8)
         click("차단 켜기")
         click("계속")
         click(resource="android:id/button1", optional=True)  # Android VPN confirmation
