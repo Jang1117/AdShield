@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 /** Pinned bootstrap IPs avoid resolving our resolver through its own tunnel. TLS verifies its hostname. */
-class EncryptedDns(private val server: DohServer = DohServer.byId(null), protect: (Socket) -> Boolean) {
+class EncryptedDns(private val server: DohServer = DohServer.byId(null), protect: (Socket) -> Boolean) : DnsUpstream {
+    override val name get() = server.label.substringBefore(" (")
     private val callLock = Any()
     private var closed = false
     private val calls = mutableSetOf<okhttp3.Call>()
@@ -38,10 +39,10 @@ class EncryptedDns(private val server: DohServer = DohServer.byId(null), protect
                 connect(java.net.InetSocketAddress(a, p))
             }
         })
-        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
         .followRedirects(false).build()
 
-    fun resolve(query: DnsPacket.Query): ByteArray {
+    override fun resolve(query: DnsPacket.Query): ByteArray {
         val request = Request.Builder().url(server.url)
             .header("Accept", "application/dns-message")
             .post(query.dns.toRequestBody("application/dns-message".toMediaType())).build()
@@ -59,7 +60,7 @@ class EncryptedDns(private val server: DohServer = DohServer.byId(null), protect
         } } finally { synchronized(callLock) { calls.remove(call) } }
     }
 
-    fun close() {
+    override fun close() {
         val pending = synchronized(callLock) { closed = true; calls.toList().also { calls.clear() } }
         // Closing TLS may write close_notify. Service lifecycle callbacks run on the main thread.
         Thread({

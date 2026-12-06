@@ -93,7 +93,7 @@ class AppExclusionsActivity : Activity() {
             val result = runCatching {
                 packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                     .map { App(it.activityInfo.packageName, it.loadLabel(packageManager).toString()) }
-                    .filter { it.pkg != packageName }.distinctBy { it.pkg }.sortedBy { it.label.lowercase(Locale.getDefault()) }
+                    .filter { it.pkg != packageName && it.pkg !in AppExclusions.ALWAYS }.distinctBy { it.pkg }.sortedBy { it.label.lowercase(Locale.getDefault()) }
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread

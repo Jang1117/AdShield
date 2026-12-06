@@ -65,31 +65,101 @@ object DnsPacket {
 
     fun truncated(response: ByteArray) = response.size >= 12 && (response[2].toInt() and 2) != 0
 
-    /**
-     * Lowers answer/authority/additional TTLs to at most [maxTtl] seconds.
-     * The EDNS OPT pseudo-record (type 41) stores flags in its TTL field and is left alone.
-     * Malformed input is returned unchanged.
-     */
-    fun capTtl(response: ByteArray, maxTtl: Int): ByteArray {
-        if (response.size < 12) return response
-        val out = response.copyOf()
+    fun qtype(query: Query) = u16(query.dns, query.questionEnd - 4)
+    fun rcode(response: ByteArray) = if (response.size >= 4) response[3].toInt() and 15 else 2
+    fun answerCount(response: ByteArray) = if (response.size >= 8) u16(response, 6) else 0
+
+    /** Every resource record after the question section as [section (0 answer, 1 authority, 2 additional), offset of TYPE]. */
+    private fun records(b: ByteArray): List<IntArray>? {
+        if (b.size < 12) return null
         var pos = 12
-        repeat(u16(out, 4)) {                       // question section
-            pos = skipName(out, pos) ?: return response
+        repeat(u16(b, 4)) {
+            pos = skipName(b, pos) ?: return null
             pos += 4
-            if (pos > out.size) return response
+            if (pos > b.size) return null
         }
-        repeat(u16(out, 6) + u16(out, 8) + u16(out, 10)) {   // answer + authority + additional
-            pos = skipName(out, pos) ?: return response
-            if (pos + 10 > out.size) return response
-            if (u16(out, pos) != 41) {
-                val ttl = (u16(out, pos + 4).toLong() shl 16) or u16(out, pos + 6).toLong()
-                if (ttl > maxTtl) { put16(out, pos + 4, maxTtl ushr 16); put16(out, pos + 6, maxTtl and 0xffff) }
-            }
-            pos += 10 + u16(out, pos + 8)
-            if (pos > out.size) return response
+        val counts = intArrayOf(u16(b, 6), u16(b, 8), u16(b, 10))
+        val out = ArrayList<IntArray>()
+        for (section in 0..2) repeat(counts[section]) {
+            pos = skipName(b, pos) ?: return null
+            if (pos + 10 > b.size) return null
+            out += intArrayOf(section, pos)
+            pos += 10 + u16(b, pos + 8)
+            if (pos > b.size) return null
         }
         return out
+    }
+
+    private fun ttlAt(b: ByteArray, typeAt: Int) = (u16(b, typeAt + 4).toLong() shl 16) or u16(b, typeAt + 6).toLong()
+
+    /**
+     * Rewrites every record TTL with [change]. The EDNS OPT pseudo-record (type 41) stores flags in
+     * its TTL field and is left alone. Malformed input is returned unchanged.
+     */
+    fun mapTtl(response: ByteArray, change: (Long) -> Long): ByteArray {
+        val all = records(response) ?: return response
+        val out = response.copyOf()
+        for (record in all) {
+            val at = record[1]
+            if (u16(out, at) == 41) continue
+            val ttl = change(ttlAt(out, at)).coerceIn(0, 0x7fffffffL).toInt()
+            put16(out, at + 4, ttl ushr 16); put16(out, at + 6, ttl and 0xffff)
+        }
+        return out
+    }
+
+    /** Lowers answer/authority/additional TTLs to at most [maxTtl] seconds. */
+    fun capTtl(response: ByteArray, maxTtl: Int): ByteArray = mapTtl(response) { minOf(it, maxTtl.toLong()) }
+
+    /** Smallest TTL among the answer records, or null when there are none or the message is malformed. */
+    fun minAnswerTtl(response: ByteArray): Long? {
+        val all = records(response) ?: return null
+        return all.filter { it[0] == 0 && u16(response, it[1]) != 41 }.minOfOrNull { ttlAt(response, it[1]) }
+    }
+
+    /** Lower-case CNAME targets in the answer section, in order. Malformed input yields an empty list. */
+    fun cnameTargets(response: ByteArray): List<String> {
+        val all = records(response) ?: return emptyList()
+        val targets = ArrayList<String>()
+        for (record in all) {
+            if (record[0] != 0 || u16(response, record[1]) != 5) continue
+            readName(response, record[1] + 10)?.let { targets += it }
+        }
+        return targets
+    }
+
+    /** Copy of [cached] addressed to [query]: same transaction ID, recursion-desired bit and question bytes. */
+    fun answerFor(query: Query, cached: ByteArray): ByteArray {
+        val out = cached.copyOf()
+        out[0] = query.dns[0]; out[1] = query.dns[1]
+        out[2] = ((out[2].toInt() and 0xfe) or (query.dns[2].toInt() and 1)).toByte()
+        if (out.size >= query.questionEnd) query.dns.copyInto(out, 12, 12, query.questionEnd)
+        return out
+    }
+
+    /** Reads a possibly compressed domain name; null when malformed or looping. */
+    private fun readName(b: ByteArray, start: Int): String? {
+        val labels = ArrayList<String>()
+        var pos = start
+        var jumps = 0
+        while (true) {
+            if (pos >= b.size) return null
+            val length = b[pos].toInt() and 255
+            if (length == 0) break
+            when {
+                length and 0xc0 == 0xc0 -> {
+                    if (pos + 2 > b.size || ++jumps > 10) return null
+                    pos = ((length and 0x3f) shl 8) or (b[pos + 1].toInt() and 255)
+                }
+                length and 0xc0 != 0 -> return null
+                else -> {
+                    if (pos + 1 + length > b.size) return null
+                    labels += String(b, pos + 1, length, Charsets.US_ASCII)
+                    pos += 1 + length
+                }
+            }
+        }
+        return labels.joinToString(".").lowercase(java.util.Locale.ROOT)
     }
 
     private fun skipName(b: ByteArray, start: Int): Int? {

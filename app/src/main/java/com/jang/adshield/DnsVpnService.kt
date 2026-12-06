@@ -75,13 +75,17 @@ class DnsVpnService : VpnService() {
                 .setConfigureIntent(openApp())
                 .apply {
                     if (android.os.Build.VERSION.SDK_INT >= 29) setMetered(false)
-                    AppExclusions.get(this@DnsVpnService).forEach { pkg ->
+                    AppExclusions.effective(this@DnsVpnService).forEach { pkg ->
                         try { addDisallowedApplication(pkg) } catch (_: PackageManager.NameNotFoundException) { }
                     }
                 }
                 .establish() ?: error("VPN 연결 권한이 없습니다.")
             val server = DohServer.byId(getSharedPreferences("ui", MODE_PRIVATE).getString("doh_server", null))
-            val current = Session(tunnel, EncryptedDns(server) { protect(it) }, ShieldState.queryLog.startSession())
+            val failover = getSharedPreferences("maintenance", MODE_PRIVATE).getBoolean("doh_failover", true)
+            val resolver = DnsResolver(DohServer.withFallbacks(server, failover).map { EncryptedDns(it) { socket -> protect(socket) } },
+                onNotice = { ShieldState.dnsNotice = it })
+            ShieldState.dnsNotice = null
+            val current = Session(tunnel, resolver, ShieldState.queryLog.startSession())
             session = current
             ShieldState.queries.set(0)
             ShieldState.blocked.set(0)
@@ -99,11 +103,11 @@ class DnsVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private class Session(val tunnel: ParcelFileDescriptor, val dns: EncryptedDns, val logSession: Long) : Closeable {
+    private class Session(val tunnel: ParcelFileDescriptor, val dns: DnsResolver, val logSession: Long) : Closeable {
         val alive = AtomicBoolean(true)
         val input = FileInputStream(tunnel.fileDescriptor)
         val output = FileOutputStream(tunnel.fileDescriptor)
-        val pool = ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(128))
+        val pool = ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, ArrayBlockingQueue(512))
         val writeLock = Any()
         override fun close() {
             if (!alive.getAndSet(false)) return
@@ -147,14 +151,20 @@ class DnsVpnService : VpnService() {
                     try {
                         current.pool.execute {
                             if (current.alive.get()) {
-                                val answer = try { current.dns.resolve(query) } catch (e: Exception) {
+                                var answer = try { current.dns.resolve(query) } catch (e: Exception) {
                                     if (current.alive.get()) android.util.Log.w("AdShield", "암호화 DNS 조회 실패: ${e.javaClass.simpleName}: ${e.message}")
                                     DnsPacket.error(query, 2)
                                 }
+                                val pausedNow = paused || ShieldState.paused()
+                                // 정상 도메인이 광고·추적 도메인으로 CNAME 연결된 위장 추적기를 막는다.
+                                val cloaked = !pausedNow && cnameBlocking() &&
+                                    DnsPacket.cnameTargets(answer).any { ShieldState.rules.blocks(it) }
+                                if (cloaked) { answer = DnsPacket.error(query, 3); ShieldState.blocked.incrementAndGet() }
                                 val failed = (answer[3].toInt() and 15) == 2
                                 if (failed && current.alive.get()) ShieldState.failed.incrementAndGet()
-                                val reply = if (paused || ShieldState.paused()) DnsPacket.capTtl(answer, 5) else answer
+                                val reply = if (pausedNow) DnsPacket.capTtl(answer, 5) else answer
                                 if (write(current, query, reply)) record(when {
+                                    cloaked -> DnsQueryLog.Decision.BLOCKED
                                     failed -> DnsQueryLog.Decision.ERROR
                                     paused -> DnsQueryLog.Decision.PAUSED
                                     else -> DnsQueryLog.Decision.ALLOWED
@@ -177,6 +187,8 @@ class DnsVpnService : VpnService() {
             }
         }
     }
+
+    private fun cnameBlocking() = getSharedPreferences("maintenance", MODE_PRIVATE).getBoolean("cname_block", true)
 
     private fun write(current: Session, query: DnsPacket.Query, answer: ByteArray): Boolean {
         synchronized(current.writeLock) {

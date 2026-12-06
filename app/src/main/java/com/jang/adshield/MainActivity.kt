@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var description: TextView
+    private lateinit var notice: TextView
+    private var privateDnsWarning: String? = null
     private lateinit var stats: TextView
     private lateinit var toggle: Button
     private lateinit var rulesCount: TextView
@@ -79,6 +81,14 @@ class MainActivity : Activity() {
         card.addView(status)
         description = label("", 14, muted)
         card.addView(description)
+        notice = label("", 13, Color.rgb(255, 196, 107)).apply {
+            setPadding(0, dp(14), 0, 0); visibility = View.GONE
+            setOnClickListener {
+                try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+        }
+        card.addView(notice)
         toggle = Button(this).apply {
             isAllCaps = false; textSize = 17f; setTextColor(ink); background = shape(mint, 16)
             setOnClickListener {
@@ -119,6 +129,8 @@ class MainActivity : Activity() {
         })
         column.addView(settingSwitch("필터 자동 갱신", "auto_filter"))
         column.addView(action("DNS 서버", "허용된 조회를 보낼 암호화 DNS 서버") { showDnsServers() })
+        column.addView(settingSwitch("DNS 서버 장애 시 다른 서버로 자동 전환", "doh_failover") { restartIfActive() })
+        column.addView(settingSwitch("CNAME 위장 추적기 차단", "cname_block"))
         updateStatus = label("", 14, mint).apply { setPadding(0, dp(20), 0, dp(8)) }
         column.addView(updateStatus)
         column.addView(action("앱 업데이트", "GitHub 릴리스 확인 · 다운로드 · 설치") { showUpdates() })
@@ -154,6 +166,10 @@ class MainActivity : Activity() {
         } else {
             "광고·추적 도메인을 차단하려면\n아래 버튼을 눌러 주세요."
         }
+        privateDnsWarning = PrivateDns.warning(PrivateDns.read(this))
+        val notices = listOfNotNull(privateDnsWarning, if (active) ShieldState.dnsNotice else null)
+        notice.text = notices.joinToString("\n\n")
+        notice.visibility = if (notices.isEmpty()) View.GONE else View.VISIBLE
         pauseButton.isEnabled = active
         pauseButton.alpha = if (active) 1f else 0.5f
         pauseButton.text = if (paused) "지금 차단 재개" else "보상형 광고 · 잠시 허용"
@@ -182,19 +198,21 @@ class MainActivity : Activity() {
     private fun prepareVpn() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         val server = DohServer.byId(prefs.getString("doh_server", null))
-        if (!prefs.getBoolean("disclosure_dns_history_v030", false)) {
+        if (!prefs.getBoolean("disclosure_dns_failover_v040", false)) {
             AlertDialog.Builder(this).setTitle("DNS 필터 연결 안내")
                 .setMessage("""
                     AdShield는 로컬 VPN으로 기본 DNS 요청을 처리합니다. 허용된 조회는 ${server.label}로 HTTPS 암호화하여 전송합니다. 웹페이지와 HTTPS 내용을 복호화하지 않습니다.
 
                     최근 DNS 도메인 200건은 기본적으로 기기 메모리에만 임시 기록합니다. 파일이나 서버에 보관하지 않으며 VPN 종료·재연결 때 삭제됩니다. 기록 화면에서 끄거나 지울 수 있습니다. 직접 추가한 허용·차단 도메인은 앱 설정에 저장됩니다.
 
+                    선택한 DNS 서버가 응답하지 않으면 다른 서버(Cloudflare·Google)로 자동 전환해 조회를 보냅니다. 설정에서 끌 수 있습니다. 같은 도메인의 조회는 최대 5분간 기기 메모리에 보관해 속도를 높입니다.
+
                     앱별 제외에 등록한 앱은 VPN과 암호화 DNS를 우회합니다. 잠시 허용은 기기 전체에 적용되고 시간이 지나면 차단합니다. 보상 지급은 게임이 결정합니다.
 
                     다른 VPN과 동시에 사용할 수 없습니다. 앱 자체 보안 DNS와 일부 광고는 우회할 수 있습니다. Android의 ‘VPN 없는 연결 차단’은 꺼 두세요.
                 """.trimIndent())
                 .setNegativeButton("취소", null).setPositiveButton("계속") { _, _ ->
-                    prefs.edit().putBoolean("disclosure_dns_history_v030", true).apply(); requestConnection()
+                    prefs.edit().putBoolean("disclosure_dns_failover_v040", true).apply(); requestConnection()
                 }.show()
         } else requestConnection()
     }

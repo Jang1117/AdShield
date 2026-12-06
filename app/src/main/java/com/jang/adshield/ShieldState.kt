@@ -7,6 +7,8 @@ import java.util.concurrent.atomic.AtomicLong
 object ShieldState {
     @Volatile var active = false
     @Volatile var error: String? = null
+    /** DNS 서버 장애·자동 전환 안내. 정상이면 null. */
+    @Volatile var dnsNotice: String? = null
     @Volatile var rules = DomainRules(emptySet(), emptySet())
     val queries = AtomicLong()
     val blocked = AtomicLong()
