@@ -11,8 +11,8 @@ android {
         applicationId = "com.jang.adshield"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.4.0"
+        versionCode = 13
+        versionName = "0.4.1"
         if (project.hasProperty("upgradeTestBase")) { versionCode = 1; versionName = "0.1.0" }
         buildConfigField("String", "UPDATE_REPO", "\"Jang1117/AdShield\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

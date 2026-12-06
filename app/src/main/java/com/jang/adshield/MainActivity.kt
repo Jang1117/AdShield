@@ -365,24 +365,40 @@ class MainActivity : Activity() {
         val serviceOn = SkipSettings.serviceEnabled(this)
         val appOn = SkipSettings.enabled(this)
         val count = SkipSettings.count(this)
+        val steps = if (serviceOn) "" else """
+                [접근성 설정에서 이 앱이 회색으로 눌러지지 않을 때]
+                Android 13 이상은 Play 스토어 밖에서 설치한 앱의 접근성 권한을 기본으로 막습니다(‘제한된 설정’).
+                1. 아래 ‘앱 정보 열기’를 누릅니다.
+                2. 오른쪽 위 ⋮(점 세 개) 메뉴 → ‘제한된 설정 허용’을 누르고 인증합니다. (⋮ 메뉴가 안 보이면 먼저 접근성 설정에서 이 앱을 한 번 눌러 안내 창을 띄운 뒤 다시 시도하세요.)
+                3. ‘접근성 설정 열기’ → 설치된 앱 → AdShield 유튜브 광고 건너뛰기를 켭니다.
+
+            """.trimIndent() + "\n\n"
         AlertDialog.Builder(this).setTitle("유튜브 광고 자동 건너뛰기")
-            .setMessage("""
+            .setMessage(steps + """
                 유튜브 앱에서 '건너뛰기' 버튼이 나타나면 대신 눌러 줍니다.
 
                 • 건너뛸 수 없는 광고(15~30초)와 피드/검색 광고 카드는 건너뛰지 못합니다.
                 • 건너뛰기 버튼이 뜨기까지 약 5초간은 광고가 정상 재생됩니다.
                 • 영상 안의 자체 협찬(스폰서) 구간 건너뛰기는 지원하지 않습니다.
                 • 접근성 권한을 사용합니다. 유튜브 앱(com.google.android.youtube) 화면 이벤트만 확인하며 화면 내용을 저장하거나 전송하지 않습니다.
-                • 안드로이드 13 이상에서 직접 설치한 앱은 시스템 설정 > 앱 정보에서 '제한된 설정 허용'이 먼저 필요할 수 있습니다.
+                • 유튜브 앱 버전에 따라 건너뛰기 버튼 구조가 달라 동작하지 않을 수 있습니다.
 
                 • 지금까지 건너뛴 횟수: ${count}회
                 • 시스템 접근성 서비스 상태: ${if (serviceOn) "켜짐" else "꺼짐 (설정 필요)"}
                 • 앱 내 동작 상태: ${if (appOn) "사용 중" else "꺼짐"}
             """.trimIndent())
             .setNegativeButton("닫기", null)
-            .setNeutralButton(if (appOn) "앱 동작 끄기" else "앱 동작 켜기") { _, _ ->
-                SkipSettings.setEnabled(this, !appOn)
-                toast(if (!appOn) "자동 건너뛰기를 켰습니다." else "자동 건너뛰기를 껐습니다.")
+            .apply {
+                if (serviceOn) setNeutralButton(if (appOn) "앱 동작 끄기" else "앱 동작 켜기") { _, _ ->
+                    SkipSettings.setEnabled(this@MainActivity, !appOn)
+                    toast(if (!appOn) "자동 건너뛰기를 켰습니다." else "자동 건너뛰기를 껐습니다.")
+                } else setNeutralButton("앱 정보 열기") { _, _ ->
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    } catch (e: Exception) {
+                        toast("앱 정보를 열 수 없습니다: ${e.message}")
+                    }
+                }
             }
             .setPositiveButton("접근성 설정 열기") { _, _ ->
                 SkipSettings.setEnabled(this, true)
